@@ -1,0 +1,8 @@
+{
+  "name": "Maruti Dreamkits — Nurse Portal",
+  "description": "Nurse onboarding, credential verification, ₹500 Verified Badge assessment, moderated nurse community, and admin care-duty operations portal for Maruti Dreamkits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

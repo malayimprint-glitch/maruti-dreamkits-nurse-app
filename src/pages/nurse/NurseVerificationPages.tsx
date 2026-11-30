@@ -1,0 +1,795 @@
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Camera,
+  CheckCircle2,
+  Eye,
+  FileText,
+  Loader2,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import { WorkspaceShell } from '@/components/layout/PortalShell';
+import {
+  InlineNotice,
+  PrivateFilePreviewModal,
+  SectionHeader,
+  StatusBadge,
+  SurfaceCard,
+} from '@/components/ui-kit';
+import { apiRequest } from '@/lib/api';
+import { useAuth } from '@/context/auth-context';
+
+export function NurseDocumentsPage() {
+  const { meta } = useAuth();
+  const [docs, setDocs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [ocrRunningId, setOcrRunningId] = useState<number | null>(null);
+  const [expiryInputs, setExpiryInputs] = useState<Record<string, string>>({});
+  const [previewDoc, setPreviewDoc] = useState<any>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  const loadDocs = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiRequest('/api/documents');
+      setDocs(res.documents || []);
+      const expMap: Record<string, string> = {};
+      for (const d of res.documents || []) {
+        if (d.expiry_date) expMap[d.doc_type] = d.expiry_date;
+      }
+      setExpiryInputs(expMap);
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to load documents.' });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadDocs();
+  }, [loadDocs]);
+
+  const handleUpload = async (docType: string, file: File) => {
+    setUploadingKey(docType);
+    setNotice(null);
+    try {
+      const fd = new FormData();
+      fd.append('docType', docType);
+      fd.append('expiryDate', expiryInputs[docType] || '');
+      fd.append('file', file);
+      await apiRequest('/api/documents', { method: 'POST', body: fd, isFormData: true });
+      await loadDocs();
+      setNotice({ tone: 'success', text: `Uploaded ${file.name} securely to private storage.` });
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Upload failed.' });
+    } finally {
+      setUploadingKey(null);
+    }
+  };
+
+  const handleRunOcr = async (docId: number) => {
+    setOcrRunningId(docId);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/documents/${docId}/ocr`, { method: 'POST' });
+      await loadDocs();
+      setNotice({ tone: 'success', text: 'Gemini AI readability & profile cross-check complete.' });
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'AI OCR pre-check failed.' });
+    } finally {
+      setOcrRunningId(null);
+    }
+  };
+
+  const docTypes = meta?.documentTypes || [];
+
+  return (
+    <WorkspaceShell>
+      <div className="space-y-6">
+        <SectionHeader
+          title="Documents & AI OCR Pre-Check"
+          subtitle="Upload clear PDF, JPG, or PNG scans (max 5 MB). Run AI Pre-Check to verify legibility and catch name/registration mismatches before Admin review."
+          action={
+            <Link
+              href="/nurse/police-verification"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
+            >
+              Next: Police Verification <ArrowRight className="h-4 w-4" />
+            </Link>
+          }
+        />
+
+        {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
+
+        {loading ? (
+          <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading documents...
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {docTypes.map((dt) => {
+              const uploaded = docs.find((d) => d.doc_type === dt.key);
+              const isUploading = uploadingKey === dt.key;
+              const isExpiringSoon =
+                uploaded?.expiry_date &&
+                (new Date(uploaded.expiry_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24) <= 60;
+
+              return (
+                <SurfaceCard key={dt.key} className="p-5">
+                  <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FileText className="h-4 w-4 text-[#145DA0]" />
+                        <h2 className="text-base font-bold text-[#172B4D]">{dt.label}</h2>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                            dt.required
+                              ? 'border-blue-200 bg-blue-50 text-[#145DA0]'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          }`}
+                        >
+                          {dt.required ? 'Mandatory' : 'Not mandatory • Good to have'}
+                        </span>
+                        {uploaded && <StatusBadge status={uploaded.status} />}
+                      </div>
+                      <p className="text-xs text-[#4A5D75]">{dt.subtitle}</p>
+
+                      {uploaded && (
+                        <p className="font-mono text-xs text-slate-500">
+                          File: {uploaded.original_name} • {(uploaded.file_size / 1024).toFixed(0)} KB
+                          {uploaded.expiry_date ? ` • Valid until ${uploaded.expiry_date}` : ''}
+                        </p>
+                      )}
+
+                      {uploaded?.admin_comment && (
+                        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          <strong>Admin Note:</strong> {uploaded.admin_comment}
+                        </div>
+                      )}
+
+                      {isExpiringSoon && (
+                        <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-amber-700">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Expiry date is within 60 days — please upload a renewed copy when available.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {dt.hasExpiry && (
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-xs font-semibold text-slate-500">Expiry:</label>
+                          <input
+                            type="date"
+                            value={expiryInputs[dt.key] || ''}
+                            onChange={(e) => setExpiryInputs((prev) => ({ ...prev, [dt.key]: e.target.value }))}
+                            className="h-9 rounded-lg border border-slate-300 px-2 text-xs"
+                          />
+                        </div>
+                      )}
+
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D]">
+                        {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                        {uploaded ? 'Replace File' : 'Upload File'}
+                        <input
+                          type="file"
+                          accept=".pdf,image/jpeg,image/png"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUpload(dt.key, f);
+                          }}
+                        />
+                      </label>
+
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50">
+                        <Camera className="h-3.5 w-3.5 text-[#1BA39C]" />
+                        Camera
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUpload(dt.key, f);
+                          }}
+                        />
+                      </label>
+
+                      {uploaded && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(uploaded)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Preview
+                          </button>
+                          <button
+                            type="button"
+                            disabled={ocrRunningId === uploaded.id}
+                            onClick={() => void handleRunOcr(uploaded.id)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#1BA39C] bg-[#E8F7F6] px-3 text-xs font-semibold text-[#116E69] hover:bg-[#d8f1ef] disabled:opacity-60"
+                          >
+                            {ocrRunningId === uploaded.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            )}
+                            AI OCR Pre-Check
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Gemini AI OCR Advisory Output */}
+                  {uploaded?.ai_ocr && (
+                    <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#172B4D]">
+                          Gemini AI Pre-Check Summary (Advisory — Admin verifies final document)
+                        </span>
+                        <StatusBadge status={uploaded.ai_ocr.readable ? 'Verified' : 'Needs Review'} />
+                      </div>
+                      <p className="mt-1.5 text-[#4A5D75]">{uploaded.ai_ocr.summary}</p>
+                      <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px] text-slate-600 sm:grid-cols-4">
+                        <span>Name: {uploaded.ai_ocr.extractedName || '—'}</span>
+                        <span>DOB: {uploaded.ai_ocr.extractedDob || '—'}</span>
+                        <span>Reg No: {uploaded.ai_ocr.extractedRegNo || '—'}</span>
+                        <span>Expiry: {uploaded.ai_ocr.extractedExpiry || '—'}</span>
+                      </div>
+                      {uploaded.ai_ocr.mismatches?.length > 0 && (
+                        <ul className="mt-2 space-y-1 text-amber-800">
+                          {uploaded.ai_ocr.mismatches.map((m: string, idx: number) => (
+                            <li key={idx}>• Mismatch check: {m}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </SurfaceCard>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <PrivateFilePreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
+    </WorkspaceShell>
+  );
+}
+
+const POLICE_STAGES = ['Consent Submitted', 'Initiated', 'Pending Clearance', 'Verified'];
+
+export function NursePolicePage() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [police, setPolice] = useState<any>({
+    reference_id: '',
+    consent_given: false,
+    current_address: '',
+    permanent_address: '',
+    previous_address: '',
+    residence_duration: '',
+    police_station: '',
+    status: 'Not Started',
+  });
+
+  useEffect(() => {
+    apiRequest('/api/nurse/overview')
+      .then((res) => {
+        const pv = res.police || {};
+        setPolice({
+          reference_id: pv.reference_id || '',
+          consent_given: Boolean(pv.consent_given),
+          current_address: pv.current_address || res.profile?.current_address || '',
+          permanent_address: pv.permanent_address || res.profile?.permanent_address || '',
+          previous_address: pv.previous_address || '',
+          residence_duration: pv.residence_duration || '',
+          police_station: pv.police_station || '',
+          status: pv.status || 'Not Started',
+        });
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest('/api/police', { method: 'POST', body: police });
+      setPolice({ ...res.police, consent_given: Boolean(res.police.consent_given) });
+      setNotice({
+        tone: 'success',
+        text: `Police verification consent recorded (Reference ID: ${res.police.reference_id}).`,
+      });
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Failed to save police verification details.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const currentStageIdx = POLICE_STAGES.indexOf(police.status);
+
+  return (
+    <WorkspaceShell>
+      <div className="space-y-6">
+        <SectionHeader
+          title="Police Background Verification"
+          subtitle="Mandatory residential history and background verification consent for family safety in home care."
+          action={
+            <div className="flex items-center gap-2">
+              {police.reference_id && (
+                <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs font-bold text-[#172B4D]">
+                  {police.reference_id}
+                </span>
+              )}
+              <StatusBadge status={police.status} />
+            </div>
+          }
+        />
+
+        {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
+
+        {/* Multi-Stage Tracker */}
+        <SurfaceCard className="p-5">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Verification Stage Tracker</p>
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {POLICE_STAGES.map((stage, idx) => {
+              const reached = currentStageIdx >= idx && currentStageIdx !== -1;
+              return (
+                <div
+                  key={stage}
+                  className={`rounded-lg border p-3 ${
+                    reached ? 'border-emerald-200 bg-emerald-50/70' : 'border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className={`h-4 w-4 ${reached ? 'text-emerald-600' : 'text-slate-300'}`} />
+                    <span className="font-mono text-xs font-bold text-slate-500">0{idx + 1}</span>
+                  </div>
+                  <p className={`mt-1.5 text-xs font-bold ${reached ? 'text-emerald-900' : 'text-slate-500'}`}>
+                    {stage}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </SurfaceCard>
+
+        {loading ? (
+          <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading...
+          </div>
+        ) : (
+          <SurfaceCard className="p-6">
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Current Residential Address *</label>
+                  <input
+                    type="text"
+                    required
+                    value={police.current_address}
+                    onChange={(e) => setPolice({ ...police, current_address: e.target.value })}
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Permanent Residential Address *</label>
+                  <input
+                    type="text"
+                    required
+                    value={police.permanent_address}
+                    onChange={(e) => setPolice({ ...police, permanent_address: e.target.value })}
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">
+                    Previous Address (if stayed at current address under 3 years)
+                  </label>
+                  <input
+                    type="text"
+                    value={police.previous_address}
+                    onChange={(e) => setPolice({ ...police, previous_address: e.target.value })}
+                    placeholder="Previous locality, city, and years"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Duration at Current Address</label>
+                  <input
+                    type="text"
+                    value={police.residence_duration}
+                    onChange={(e) => setPolice({ ...police, residence_duration: e.target.value })}
+                    placeholder="e.g., 3 years 6 months"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Nearest Police Station</label>
+                  <input
+                    type="text"
+                    value={police.police_station}
+                    onChange={(e) => setPolice({ ...police, police_station: e.target.value })}
+                    placeholder="e.g., Shivajinagar Police Station, Pune"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-[#172B4D]">
+                <input
+                  type="checkbox"
+                  checked={police.consent_given}
+                  onChange={(e) => setPolice({ ...police, consent_given: e.target.checked })}
+                  className="mt-1 h-4 w-4 rounded border-slate-300 text-[#145DA0]"
+                />
+                <span>
+                  I hereby provide explicit consent to Maruti Dreamkits to initiate and verify my Police Clearance / background check using the residential details and identity proofs submitted in my application.
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                >
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                  Save & Submit Police Consent
+                </button>
+                <Link
+                  href="/nurse/screening"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                >
+                  Next: Clinical Screening <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            </form>
+          </SurfaceCard>
+        )}
+      </div>
+    </WorkspaceShell>
+  );
+}
+
+export function NurseScreeningPage() {
+  const { meta } = useAuth();
+  const [answers, setAnswers] = useState<Record<string, any>>({});
+  const [result, setResult] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiRequest('/api/nurse/overview')
+      .then((res) => {
+        if (res.screening) {
+          setResult(res.screening);
+          setAnswers(res.screening.answers || {});
+        }
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await apiRequest('/api/screening', {
+        method: 'POST',
+        body: { answers },
+      });
+      setResult(res.screening);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to evaluate screening.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const questions = meta?.screeningQuestions || [];
+
+  return (
+    <WorkspaceShell>
+      <div className="space-y-6">
+        <SectionHeader
+          title="Clinical Safety & Communication Screening"
+          subtitle="10 practical home-care questions covering infection control, medication safety, vital sign escalation, confidentiality, and family empathy."
+          action={
+            <Link
+              href="/nurse/review-submit"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
+            >
+              Next: Review & Submit <ArrowRight className="h-4 w-4" />
+            </Link>
+          }
+        />
+
+        <InlineNotice tone="info" title="Advisory Evaluation Policy">
+          Your responses are evaluated by our AI screening assistant to generate a readiness summary for the Maruti Dreamkits Admin reviewer. AI never auto-approves or auto-rejects any nurse application.
+        </InlineNotice>
+
+        {error && <InlineNotice tone="error">{error}</InlineNotice>}
+
+        {result?.completed_at && (
+          <SurfaceCard className="p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#172B4D]">Screening Advisory Result</h2>
+                <p className="text-xs text-[#4A5D75]">Submitted {new Date(result.completed_at).toLocaleString()}</p>
+              </div>
+              <StatusBadge status={result.risk_level || 'Low'} />
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">Knowledge Score</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">{result.knowledge_score}%</p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">MCQ Accuracy</p>
+                <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">{result.mcq_score}%</p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">Safety Awareness</p>
+                <p className="mt-1 text-sm font-bold text-[#172B4D]">{result.safety_rating}</p>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">Communication</p>
+                <p className="mt-1 text-sm font-bold text-[#172B4D]">{result.communication_rating}</p>
+              </div>
+            </div>
+
+            <p className="mt-4 text-sm leading-relaxed text-[#4A5D75]">{result.admin_brief}</p>
+
+            {result.risk_flags?.length > 0 && (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <strong>Items highlighted for Admin discussion:</strong>
+                <ul className="mt-1 space-y-1">
+                  {result.risk_flags.map((f: string, idx: number) => (
+                    <li key={idx}>• {f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </SurfaceCard>
+        )}
+
+        {loading ? (
+          <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500">
+            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading screening questions...
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+            {questions.map((q, index) => (
+              <SurfaceCard key={q.id} className="p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold uppercase text-[#1BA39C]">
+                    Question {String(index + 1).padStart(2, '0')} • {q.domain}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {q.type === 'mcq' ? 'Multiple Choice' : 'Situational Short Answer'}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm font-semibold leading-relaxed text-[#172B4D]">{q.prompt}</p>
+
+                {q.type === 'mcq' ? (
+                  <div className="mt-3 space-y-2">
+                    {(q.options || []).map((opt, optIdx) => {
+                      const selected = Number(answers[q.id]) === optIdx && answers[q.id] !== undefined;
+                      return (
+                        <label
+                          key={optIdx}
+                          className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors ${
+                            selected
+                              ? 'border-[#145DA0] bg-[#E8F4FB] text-[#172B4D]'
+                              : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name={q.id}
+                            checked={selected}
+                            onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: optIdx }))}
+                            className="mt-0.5 h-4 w-4 text-[#145DA0]"
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <textarea
+                    rows={3}
+                    value={answers[q.id] || ''}
+                    onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                    placeholder="Describe your exact clinical and communication steps clearly..."
+                    className="mt-3 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#145DA0] focus:outline-none"
+                  />
+                )}
+              </SurfaceCard>
+            ))}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-6 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {result?.completed_at ? 'Re-Submit Screening for Gemini Evaluation' : 'Submit Screening for Gemini Evaluation'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </WorkspaceShell>
+  );
+}
+
+export function NurseReviewSubmitPage() {
+  const [, setLocation] = useLocation();
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmAuthentic, setConfirmAuthentic] = useState(false);
+  const [confirmVerificationConsent, setConfirmVerificationConsent] = useState(false);
+  const [confirmTerms, setConfirmTerms] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiRequest('/api/nurse/overview')
+      .then((res) => setData(res))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleFinalSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    try {
+      await apiRequest('/api/nurse/submit', {
+        method: 'POST',
+        body: { confirmAuthentic, confirmVerificationConsent, confirmTerms },
+      });
+      setLocation('/nurse/dashboard');
+    } catch (err: any) {
+      setError(err?.message || 'Submission failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading || !data) {
+    return (
+      <WorkspaceShell>
+        <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading readiness summary...
+        </div>
+      </WorkspaceShell>
+    );
+  }
+
+  const { profile, completion } = data;
+  const checklist = [
+    { label: 'Step 1: Personal Details & Address', ok: completion.step1Done, href: '/nurse/profile' },
+    { label: 'Step 2: Nursing Credentials & Experience', ok: completion.step2Done, href: '/nurse/profile' },
+    { label: 'Step 3: Clinical Skills & Proficiency', ok: completion.step3Done, href: '/nurse/profile' },
+    { label: 'Step 4: Shift Availability & Service Area', ok: completion.step4Done, href: '/nurse/profile' },
+    { label: 'Step 5: References & Safety Declarations', ok: completion.step5Done, href: '/nurse/profile' },
+    {
+      label: `Required Documents Uploaded (${completion.uploadedRequiredCount}/${completion.totalRequiredDocs})`,
+      ok: completion.docsDone,
+      href: '/nurse/documents',
+    },
+    { label: 'Police Verification Consent Submitted', ok: completion.policeDone, href: '/nurse/police-verification' },
+    { label: '10-Question Clinical Safety Screening Completed', ok: completion.screeningDone, href: '/nurse/screening' },
+  ];
+
+  return (
+    <WorkspaceShell>
+      <div className="space-y-6">
+        <SectionHeader
+          title="Review & Final Application Submission"
+          subtitle={`Application ID: ${profile.application_id} • Confirm all requirements before sending your file to the Admin Verification Desk.`}
+          action={<StatusBadge status={profile.application_status} />}
+        />
+
+        {error && <InlineNotice tone="error">{error}</InlineNotice>}
+
+        <SurfaceCard className="p-6">
+          <h2 className="text-base font-bold text-[#172B4D]">Submission Readiness Checklist</h2>
+          <div className="mt-4 divide-y divide-slate-100">
+            {checklist.map((item) => (
+              <div key={item.label} className="flex items-center justify-between py-3 text-sm">
+                <span className="flex items-center gap-2.5 font-medium text-[#172B4D]">
+                  {item.ok ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  )}
+                  {item.label}
+                </span>
+                {!item.ok && (
+                  <Link href={item.href} className="text-xs font-semibold text-[#145DA0] hover:underline">
+                    Complete now →
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
+        </SurfaceCard>
+
+        <SurfaceCard className="p-6">
+          <form onSubmit={(e) => void handleFinalSubmit(e)} className="space-y-4">
+            <h2 className="text-base font-bold text-[#172B4D]">Final Authenticity & Verification Confirmations</h2>
+
+            <label className="flex items-start gap-3 text-sm text-[#172B4D]">
+              <input
+                type="checkbox"
+                checked={confirmAuthentic}
+                onChange={(e) => setConfirmAuthentic(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-[#145DA0]"
+              />
+              <span>
+                I confirm that all personal, qualification, Nursing Council registration, and document uploads are genuine, accurate, and belong solely to me.
+              </span>
+            </label>
+
+            <label className="flex items-start gap-3 text-sm text-[#172B4D]">
+              <input
+                type="checkbox"
+                checked={confirmVerificationConsent}
+                onChange={(e) => setConfirmVerificationConsent(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-[#145DA0]"
+              />
+              <span>
+                I authorise Maruti Dreamkits Admin to verify my documents, contact my professional references, and track my police clearance status.
+              </span>
+            </label>
+
+            <label className="flex items-start gap-3 text-sm text-[#172B4D]">
+              <input
+                type="checkbox"
+                checked={confirmTerms}
+                onChange={(e) => setConfirmTerms(e.target.checked)}
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-[#145DA0]"
+              />
+              <span>
+                I understand that core credential fields will lock upon submission until review is complete, and that approval is decided by Maruti Dreamkits verification officers.
+              </span>
+            </label>
+
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={submitting || !completion.readyToSubmit || profile.application_status === 'Approved'}
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-6 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-50"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                {profile.application_status === 'Correction Required'
+                  ? 'Resubmit Corrected Application'
+                  : 'Submit Application for Admin Verification'}
+              </button>
+            </div>
+          </form>
+        </SurfaceCard>
+      </div>
+    </WorkspaceShell>
+  );
+}
