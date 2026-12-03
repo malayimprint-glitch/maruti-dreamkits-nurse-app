@@ -135,12 +135,14 @@ export const getNurseOverview = asyncHandler(async (req: AuthenticatedRequest, r
   const offers = db
     .prepare(
       `SELECT o.*, d.duty_code, d.title, d.care_type, d.care_mode, d.duty_frequency,
+              d.risk_classification, d.special_instructions,
               d.locality, d.city, d.shift_type, d.start_date, d.duration_days,
               d.daily_payout, d.show_compensation, d.care_notes, d.required_skills_json,
               d.require_verified_badge, d.status as duty_status
        FROM duty_offers o
        JOIN duties d ON d.id = o.duty_id
        WHERE o.nurse_id = ?
+         AND NOT (COALESCE(o.offer_status, '') = 'Draft' AND o.source = 'admin_offer')
        ORDER BY o.updated_at DESC, o.created_at DESC`
     )
     .all(userId) as any[];
@@ -170,6 +172,10 @@ export const getNurseOverview = asyncHandler(async (req: AuthenticatedRequest, r
     nurseSkills.length
   );
   const unreadNotifications = (notifications as any[]).filter((n) => !n.is_read).length;
+  const unreadAdminMessagesRow = db
+    .prepare('SELECT COUNT(*) as c FROM admin_messages WHERE nurse_id = ? AND is_read = 0')
+    .get(userId) as { c: number } | undefined;
+  const unreadAdminMessagesCount = Number(unreadAdminMessagesRow?.c || 0);
   const pendingOffers = formattedOffers.filter((o) =>
     ['Duty Offer Received', 'Offer Received', 'Pending', 'Shortlisted', 'Submitted', 'Under Admin Review', 'Under Review'].includes(
       o.status
@@ -194,6 +200,7 @@ export const getNurseOverview = asyncHandler(async (req: AuthenticatedRequest, r
     badge,
     notifications,
     unreadNotifications,
+    unreadAdminMessagesCount,
     offers: formattedOffers,
     applications: formattedOffers,
     pendingOffers,
@@ -1493,12 +1500,14 @@ export const listMyDuties = asyncHandler(async (req: AuthenticatedRequest, res: 
   const rows = db
     .prepare(
       `SELECT o.*, d.duty_code, d.title, d.care_type, d.care_mode, d.duty_frequency,
+              d.risk_classification, d.special_instructions,
               d.locality, d.city, d.shift_type, d.start_date, d.duration_days,
               d.daily_payout, d.show_compensation, d.care_notes, d.required_skills_json,
               d.require_verified_badge, d.status as duty_status
        FROM duty_offers o
        JOIN duties d ON d.id = o.duty_id
        WHERE o.nurse_id = ?
+         AND NOT (COALESCE(o.offer_status, '') = 'Draft' AND o.source = 'admin_offer')
        ORDER BY o.updated_at DESC, o.created_at DESC`
     )
     .all(req.user!.id) as any[];
@@ -1523,6 +1532,47 @@ export const listMyDuties = asyncHandler(async (req: AuthenticatedRequest, res: 
   });
 });
 
+export const markDutyOfferViewed = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const offerId = Number(req.params.offerId);
+  if (!Number.isInteger(offerId) || offerId <= 0) {
+    throw new AppError(400, 'Invalid duty offer ID.', 'INVALID_ID');
+  }
+
+  const offer = db
+    .prepare(
+      `SELECT o.*, d.duty_code, d.title
+       FROM duty_offers o
+       JOIN duties d ON d.id = o.duty_id
+       WHERE o.id = ? AND o.nurse_id = ?`
+    )
+    .get(offerId, req.user!.id) as any;
+  if (!offer || (offer.offer_status === 'Draft' && offer.source === 'admin_offer')) {
+    throw new AppError(404, 'Duty offer not found.', 'NOT_FOUND');
+  }
+
+  let nextOfferStatus = offer.offer_status || '';
+  if (offer.offer_status === 'Sent' || (offer.status === 'Duty Offer Received' && !offer.offer_status)) {
+    nextOfferStatus = 'Viewed';
+    runInTransaction(() => {
+      db.prepare(
+        "UPDATE duty_offers SET offer_status = 'Viewed', offer_viewed_at = COALESCE(offer_viewed_at, datetime('now')), updated_at = datetime('now') WHERE id = ?"
+      ).run(offerId);
+
+      addAuditLog(
+        req.user!.id,
+        req.user!.full_name,
+        'nurse',
+        req.user!.id,
+        'DUTY_OFFER_VIEWED',
+        `Nurse viewed formal duty offer conditions for ${offer.duty_code} ("${offer.title}")`,
+        { offerId, dutyId: offer.duty_id }
+      );
+    });
+  }
+
+  res.json({ ok: true, offerStatus: nextOfferStatus || offer.offer_status });
+});
+
 export const respondToDutyOffer = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const offerId = Number(req.params.offerId);
   if (!Number.isInteger(offerId) || offerId <= 0) {
@@ -1539,16 +1589,23 @@ export const respondToDutyOffer = asyncHandler(async (req: AuthenticatedRequest,
        WHERE o.id = ? AND o.nurse_id = ?`
     )
     .get(offerId, req.user!.id) as any;
-  if (!offer) {
+  if (!offer || (offer.offer_status === 'Draft' && offer.source === 'admin_offer')) {
     throw new AppError(404, 'Duty offer not found.', 'NOT_FOUND');
+  }
+  if (['Expired', 'Cancelled'].includes(offer.offer_status || '')) {
+    throw new AppError(409, `This duty offer is ${offer.offer_status} and can no longer be accepted or modified.`, 'OFFER_CLOSED');
   }
 
   let nextStatus: ApplicationStatus = offer.status as ApplicationStatus;
+  let nextOfferStatus = offer.offer_status || '';
+
   if (action === 'accept') {
     nextStatus = 'Accepted';
+    nextOfferStatus = 'Accepted';
     assertApplicationTransition(offer.status, nextStatus, 'nurse');
   } else if (action === 'decline') {
     nextStatus = 'Declined';
+    nextOfferStatus = 'Declined';
     assertApplicationTransition(offer.status, nextStatus, 'nurse');
   } else if (action === 'withdraw') {
     nextStatus = 'Withdrawn';
@@ -1558,6 +1615,7 @@ export const respondToDutyOffer = asyncHandler(async (req: AuthenticatedRequest,
       throw new AppError(409, `Cannot request clarification when status is "${offer.status}".`, 'INVALID_STATUS_TRANSITION');
     }
     nextStatus = 'Duty Offer Received';
+    if (offer.offer_status === 'Sent') nextOfferStatus = 'Viewed';
   }
 
   runInTransaction(() => {
@@ -1567,8 +1625,15 @@ export const respondToDutyOffer = asyncHandler(async (req: AuthenticatedRequest,
         : note;
 
     db.prepare(
-      "UPDATE duty_offers SET status = ?, nurse_note = ?, updated_at = datetime('now') WHERE id = ?"
-    ).run(nextStatus, finalNote, offerId);
+      `UPDATE duty_offers SET
+        status = ?,
+        offer_status = ?,
+        offer_viewed_at = COALESCE(offer_viewed_at, CASE WHEN ? IN ('accept', 'decline', 'clarify') THEN datetime('now') ELSE NULL END),
+        offer_responded_at = CASE WHEN ? IN ('accept', 'decline') THEN datetime('now') ELSE offer_responded_at END,
+        nurse_note = ?,
+        updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(nextStatus, nextOfferStatus, action, action, finalNote, offerId);
 
     addAuditLog(
       req.user!.id,
@@ -1577,17 +1642,17 @@ export const respondToDutyOffer = asyncHandler(async (req: AuthenticatedRequest,
       req.user!.id,
       'DUTY_OFFER_RESPONSE',
       `Nurse action "${action}" -> ${nextStatus} for ${offer.duty_code}: ${finalNote || 'No note'}`,
-      { offerId, dutyId: offer.duty_id, from: offer.status, to: nextStatus }
+      { offerId, dutyId: offer.duty_id, from: offer.status, to: nextStatus, offerStatus: nextOfferStatus }
     );
     addNotification(
       req.user!.id,
       action === 'accept'
-        ? `Offer Accepted (${offer.duty_code})`
+        ? `Offer Accepted (${offer.duty_code}) — Awaiting Final Confirmation`
         : action === 'clarify'
           ? `Clarification Sent (${offer.duty_code})`
           : `Application Updated (${nextStatus})`,
       action === 'accept'
-        ? `You accepted the duty offer for "${offer.title}". Maruti Dreamkits Admin will review and issue final Assignment Confirmation shortly.`
+        ? `You accepted the duty offer for "${offer.title}". Accepting an offer does not auto-confirm assignment; Maruti Dreamkits Admin will confirm family agreement and issue final Assignment Confirmation.`
         : action === 'clarify'
           ? 'Your clarification question has been shared with the Maruti Dreamkits Coordinator.'
           : action === 'withdraw'
@@ -1599,5 +1664,42 @@ export const respondToDutyOffer = asyncHandler(async (req: AuthenticatedRequest,
   });
 
   const entitlement = getNurseSubscriptionEntitlement(req.user!.id);
-  res.json({ ok: true, status: nextStatus, entitlement });
+  res.json({ ok: true, status: nextStatus, offerStatus: nextOfferStatus, entitlement });
+});
+
+export const listNurseMessages = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const rows = db
+    .prepare(
+      `SELECT m.id, m.category, m.subject, m.body, m.sender_name, m.sender_role,
+              m.related_duty_id, m.is_read, m.read_at, m.created_at,
+              d.duty_code, d.title as duty_title, d.locality as duty_locality, d.city as duty_city
+       FROM admin_messages m
+       LEFT JOIN duties d ON d.id = m.related_duty_id
+       WHERE m.nurse_id = ?
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT 50`
+    )
+    .all(req.user!.id);
+
+  res.json({ ok: true, messages: rows });
+});
+
+export const markNurseMessageRead = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const messageId = Number(req.params.messageId);
+  if (!Number.isInteger(messageId) || messageId <= 0) {
+    throw new AppError(400, 'Invalid message ID.', 'INVALID_ID');
+  }
+
+  const existing = db
+    .prepare('SELECT id FROM admin_messages WHERE id = ? AND nurse_id = ?')
+    .get(messageId, req.user!.id);
+  if (!existing) {
+    throw new AppError(404, 'Message not found.', 'NOT_FOUND');
+  }
+
+  db.prepare(
+    "UPDATE admin_messages SET is_read = 1, read_at = COALESCE(read_at, datetime('now')) WHERE id = ? AND nurse_id = ?"
+  ).run(messageId, req.user!.id);
+
+  res.json({ ok: true });
 });

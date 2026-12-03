@@ -120,6 +120,55 @@ export const WORKING_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as
 export const DUTY_STATUSES = ['Open', 'Offered', 'Assigned', 'Completed', 'Cancelled'] as const;
 export type DutyStatus = (typeof DUTY_STATUSES)[number];
 
+export const DUTY_RISK_CLASSIFICATIONS = [
+  'Basic Assistance',
+  'Moderate Care',
+  'High-Risk Clinical Care',
+] as const;
+export type DutyRiskClassification = (typeof DUTY_RISK_CLASSIFICATIONS)[number];
+
+export const MATCH_CLASSIFICATIONS = [
+  'Strong Match',
+  'Possible Match',
+  'Requires Clinical Review',
+  'Not Eligible',
+] as const;
+export type MatchClassification = (typeof MATCH_CLASSIFICATIONS)[number];
+
+export const FORMAL_OFFER_STATUSES = [
+  'Draft',
+  'Sent',
+  'Viewed',
+  'Accepted',
+  'Declined',
+  'Expired',
+  'Cancelled',
+  'Assignment Confirmed',
+] as const;
+export type FormalOfferStatus = (typeof FORMAL_OFFER_STATUSES)[number];
+
+export const FAMILY_AGREEMENT_STATUSES = ['Pending', 'Agreed', 'Declined'] as const;
+export type FamilyAgreementStatus = (typeof FAMILY_AGREEMENT_STATUSES)[number];
+
+export const ADMIN_MESSAGE_CATEGORIES = [
+  'Additional Documents',
+  'Profile Corrections',
+  'Verification',
+  'Assessment',
+  'Application Status',
+  'Duty Offers',
+] as const;
+export type AdminMessageCategory = (typeof ADMIN_MESSAGE_CATEGORIES)[number];
+
+export const DEFAULT_MATCHING_WEIGHTS = {
+  experience: 35,
+  skill_evidence: 25,
+  qualifications: 15,
+  location: 10,
+  availability: 10,
+  performance: 5,
+} as const;
+
 export const DOCUMENT_TYPES = [
   {
     key: 'government_id',

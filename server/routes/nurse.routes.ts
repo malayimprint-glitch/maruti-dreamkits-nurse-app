@@ -11,6 +11,9 @@ import {
   listCareOpportunities,
   listMyDocuments,
   listMyDuties,
+  listNurseMessages,
+  markDutyOfferViewed,
+  markNurseMessageRead,
   payVerifiedBadgeFee,
   respondToDutyOffer,
   runDocumentOcr,
@@ -35,6 +38,8 @@ nurseRouter.get('/nurse/opportunities/:dutyId', requireNurse, getCareOpportunity
 nurseRouter.post('/nurse/opportunities/:dutyId/apply', requireNurse, applyToCareOpportunity);
 nurseRouter.get('/nurse/applications', requireNurse, listMyDuties);
 nurseRouter.post('/nurse/applications/:applicationId/withdraw', requireNurse, withdrawOpportunityApplication);
+nurseRouter.get('/nurse/messages', requireNurse, listNurseMessages);
+nurseRouter.post('/nurse/messages/:messageId/read', requireNurse, markNurseMessageRead);
 
 nurseRouter.put('/nurse/profile', requireNurse, updateNurseProfile);
 nurseRouter.post('/nurse/photo', requireNurse, photoUpload.single('photo'), uploadProfilePhoto);
@@ -59,4 +64,5 @@ nurseRouter.get('/badge/receipt/:userId', requireAuth, downloadBadgeReceipt);
 nurseRouter.post('/badge/schedule', requireNurse, scheduleBadgeAssessment);
 
 nurseRouter.get('/duties/my', requireNurse, listMyDuties);
+nurseRouter.post('/duties/offers/:offerId/view', requireNurse, markDutyOfferViewed);
 nurseRouter.post('/duties/offers/:offerId/respond', requireNurse, respondToDutyOffer);

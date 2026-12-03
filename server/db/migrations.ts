@@ -20,6 +20,13 @@ function tableExists(tableName: string): boolean {
   return Boolean(row);
 }
 
+function addColumnIfMissing(tableName: string, columnName: string, definition: string): void {
+  const cols = getTableColumns(tableName);
+  if (!cols.has(columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+  }
+}
+
 const MIGRATIONS: MigrationRecord[] = [
   {
     id: '001_initial_schema',
@@ -1431,6 +1438,166 @@ const MIGRATIONS: MigrationRecord[] = [
       const fkViolations = db.pragma('foreign_key_check') as unknown[];
       if (fkViolations.length > 0) {
         throw new Error(`Foreign key integrity check failed after migration 005: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
+  {
+    id: '006_admin_matching_offers_and_messages',
+    description:
+      'Add care opportunity risk classification & clinical review metadata, configurable matching weights, candidate decisions & overrides, formal duty-offer lifecycle & family agreement tracking, and structured Admin-to-Nurse messaging',
+    run() {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          // 1. Extend duties with risk classification, evidence/competency flags, special instructions & clinical review
+          addColumnIfMissing(
+            'duties',
+            'risk_classification',
+            "TEXT NOT NULL DEFAULT 'Basic Assistance'"
+          );
+          addColumnIfMissing('duties', 'require_skill_evidence', 'INTEGER NOT NULL DEFAULT 0');
+          addColumnIfMissing('duties', 'require_competency_assessment', 'INTEGER NOT NULL DEFAULT 0');
+          addColumnIfMissing('duties', 'special_instructions', "TEXT NOT NULL DEFAULT ''");
+          addColumnIfMissing('duties', 'clinical_review_status', "TEXT NOT NULL DEFAULT 'Not Required'");
+          addColumnIfMissing('duties', 'clinical_review_notes', "TEXT NOT NULL DEFAULT ''");
+          addColumnIfMissing('duties', 'clinical_reviewed_by', 'INTEGER DEFAULT NULL');
+          addColumnIfMissing('duties', 'clinical_reviewed_at', 'TEXT DEFAULT NULL');
+
+          // Backfill sensible risk classification for existing duties based on care_type/skills
+          db.exec(`
+            UPDATE duties
+            SET risk_classification = CASE
+              WHEN lower(care_type) LIKE '%high-acuity%' OR lower(care_type) LIKE '%critical%' OR lower(required_skills_json) LIKE '%tracheostomy%' OR lower(required_skills_json) LIKE '%peg_tube%' OR lower(required_skills_json) LIKE '%ryles%' OR lower(required_skills_json) LIKE '%catheter%' OR lower(required_skills_json) LIKE '%oxygen%' THEN 'High-Risk Clinical Care'
+              WHEN lower(care_type) LIKE '%post-surgical%' OR lower(care_type) LIKE '%palliative%' OR lower(required_skills_json) LIKE '%wound%' OR lower(required_skills_json) LIKE '%post_surgical%' THEN 'Moderate Care'
+              ELSE 'Basic Assistance'
+            END
+            WHERE risk_classification = 'Basic Assistance';
+          `);
+
+          // 2. Extend duty_offers with formal offer workflow statuses, timestamps & family agreement
+          addColumnIfMissing('duty_offers', 'offer_status', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'offer_conditions', "TEXT NOT NULL DEFAULT ''");
+          addColumnIfMissing('duty_offers', 'offer_sent_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'offer_viewed_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'offer_responded_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'offer_expires_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'family_agreement_status', "TEXT NOT NULL DEFAULT 'Pending'");
+          addColumnIfMissing('duty_offers', 'family_agreement_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'family_agreement_by', 'INTEGER DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'family_agreement_notes', "TEXT NOT NULL DEFAULT ''");
+          addColumnIfMissing('duty_offers', 'confirmed_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('duty_offers', 'confirmed_by', 'INTEGER DEFAULT NULL');
+
+          // Backfill offer_status cleanly for existing offer rows
+          db.exec(`
+            UPDATE duty_offers
+            SET offer_status = CASE
+              WHEN status = 'Duty Offer Received' THEN 'Sent'
+              WHEN status = 'Accepted' THEN 'Accepted'
+              WHEN status = 'Declined' THEN 'Declined'
+              WHEN status = 'Assignment Confirmed' THEN 'Assignment Confirmed'
+              ELSE offer_status
+            END,
+            offer_sent_at = CASE
+              WHEN status IN ('Duty Offer Received', 'Accepted', 'Declined', 'Assignment Confirmed') AND offer_sent_at IS NULL THEN created_at
+              ELSE offer_sent_at
+            END,
+            family_agreement_status = CASE
+              WHEN status = 'Assignment Confirmed' THEN 'Agreed'
+              ELSE family_agreement_status
+            END,
+            confirmed_at = CASE
+              WHEN status = 'Assignment Confirmed' AND confirmed_at IS NULL THEN updated_at
+              ELSE confirmed_at
+            END
+            WHERE offer_status IS NULL;
+          `);
+
+          // 3. Seed configurable initial matching weights in platform_settings
+          const insertSetting = db.prepare(
+            "INSERT OR IGNORE INTO platform_settings (key, value) VALUES (?, ?)"
+          );
+          insertSetting.run(
+            'matching_weights_json',
+            JSON.stringify({
+              experience: 35,
+              skill_evidence: 25,
+              qualifications: 15,
+              location: 10,
+              availability: 10,
+              performance: 5,
+            })
+          );
+
+          // 4. Candidate matching decisions, manual overrides & Clinical Reviewer duty referrals
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS duty_candidate_decisions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              duty_id INTEGER NOT NULL,
+              nurse_id INTEGER NOT NULL,
+              admin_status TEXT NOT NULL DEFAULT 'None' CHECK(admin_status IN (
+                'None', 'Shortlisted', 'Excluded', 'Evidence Requested', 'Referred to Clinical Review'
+              )),
+              admin_remarks TEXT NOT NULL DEFAULT '',
+              override_applied INTEGER NOT NULL DEFAULT 0,
+              override_reason TEXT NOT NULL DEFAULT '',
+              clinical_review_status TEXT NOT NULL DEFAULT 'Not Required' CHECK(clinical_review_status IN (
+                'Not Required', 'Pending Clinical Review', 'Recommend Approval', 'Further Assessment Needed', 'Not Cleared'
+              )),
+              clinical_reviewer_remarks TEXT NOT NULL DEFAULT '',
+              clinical_reviewed_by INTEGER DEFAULT NULL,
+              clinical_reviewed_at TEXT DEFAULT NULL,
+              updated_by INTEGER DEFAULT NULL,
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              UNIQUE(duty_id, nurse_id),
+              FOREIGN KEY (duty_id) REFERENCES duties(id) ON DELETE CASCADE,
+              FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (clinical_reviewed_by) REFERENCES users(id) ON DELETE SET NULL,
+              FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          // 5. Structured in-platform Admin-to-Nurse communication messages
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS admin_messages (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              nurse_id INTEGER NOT NULL,
+              sender_id INTEGER NOT NULL,
+              sender_name TEXT NOT NULL,
+              sender_role TEXT NOT NULL,
+              category TEXT NOT NULL CHECK(category IN (
+                'Additional Documents', 'Profile Corrections', 'Verification',
+                'Assessment', 'Application Status', 'Duty Offers'
+              )),
+              subject TEXT NOT NULL,
+              body TEXT NOT NULL,
+              related_duty_id INTEGER DEFAULT NULL,
+              is_read INTEGER NOT NULL DEFAULT 0,
+              read_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (related_duty_id) REFERENCES duties(id) ON DELETE SET NULL
+            );
+          `);
+
+          // 6. Indexes for fast matching workbench & messaging queries
+          db.exec(`
+            CREATE INDEX IF NOT EXISTS idx_candidate_decisions_duty ON duty_candidate_decisions(duty_id, admin_status);
+            CREATE INDEX IF NOT EXISTS idx_candidate_decisions_clinical ON duty_candidate_decisions(clinical_review_status);
+            CREATE INDEX IF NOT EXISTS idx_admin_messages_nurse ON admin_messages(nurse_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_duty_offers_formal_status ON duty_offers(offer_status, duty_id);
+          `);
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 006: ${JSON.stringify(fkViolations)}`);
       }
     },
   },

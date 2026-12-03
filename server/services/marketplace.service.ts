@@ -398,17 +398,20 @@ export function evaluateNurseEligibilityForDuty(
       reasons.push(`Skill "${rule?.display_name || sk}" is marked Not Competent.`);
       continue;
     }
-    if (rule?.requires_competency_assessment && nurseSkill.assessment_status !== 'Competent') {
-      reasons.push(`Skill "${rule.display_name}" requires Clinical Reviewer competency sign-off.`);
+    if (
+      (Boolean(duty.require_competency_assessment) || Boolean(rule?.requires_competency_assessment)) &&
+      nurseSkill.assessment_status !== 'Competent'
+    ) {
+      reasons.push(`Skill "${rule?.display_name || sk}" requires Clinical Reviewer competency sign-off.`);
       continue;
     }
     if (
-      rule?.requires_skill_evidence &&
+      (Boolean(duty.require_skill_evidence) || Boolean(rule?.requires_skill_evidence)) &&
       nurseSkill.assessment_status !== 'Competent' &&
       !nurseSkill.supporting_evidence.trim() &&
       !ctx.hasExperienceOrCertDoc
     ) {
-      reasons.push(`Skill "${rule.display_name}" requires supporting evidence or clinical experience proof.`);
+      reasons.push(`Skill "${rule?.display_name || sk}" requires supporting evidence or clinical experience proof.`);
       continue;
     }
     matchedSkills.push(sk);
@@ -463,6 +466,7 @@ export function sanitizeOpportunityForNurse(
     care_type: duty.care_type,
     care_mode: duty.care_mode || '12-Hour Duty',
     duty_frequency: duty.duty_frequency || 'Continuous 12-Hour Shift',
+    risk_classification: duty.risk_classification || 'Basic Assistance',
     locality: duty.locality,
     city: duty.city,
     approx_distance_km: opts.distanceKm,
@@ -479,10 +483,13 @@ export function sanitizeOpportunityForNurse(
     matched_skills: opts.matchedSkills || [],
     min_qualification: duty.min_qualification || 'Any',
     min_experience_years: Number(duty.min_experience_years || 0),
+    require_skill_evidence: Boolean(duty.require_skill_evidence),
+    require_competency_assessment: Boolean(duty.require_competency_assessment),
     require_verified_badge: Boolean(duty.require_verified_badge),
     require_police_verified: Boolean(duty.require_police_verified),
     require_council_registration: Boolean(duty.require_council_registration),
     care_notes: duty.care_notes || '',
+    special_instructions: duty.special_instructions || '',
     status: duty.status,
     created_at: duty.created_at,
     application_id: opts.existingApplication?.id ?? null,
@@ -493,6 +500,7 @@ export function sanitizeOpportunityForNurse(
 
 /**
  * STRICT PRIVACY PROJECTION for nurse's own applications / duty offers.
+ * Never exposes Draft offers before Admin sends them, and never exposes private family contact info.
  */
 export function sanitizeNurseApplicationRow(row: any) {
   const showComp = Number(row.show_compensation ?? 1) === 1;
@@ -502,6 +510,14 @@ export function sanitizeNurseApplicationRow(row: any) {
     nurse_id: row.nurse_id,
     source: row.source || 'admin_offer',
     status: row.status,
+    offer_status: row.offer_status === 'Draft' ? null : row.offer_status || null,
+    offer_conditions: row.offer_status === 'Draft' ? '' : row.offer_conditions || '',
+    offer_sent_at: row.offer_status === 'Draft' ? null : row.offer_sent_at || null,
+    offer_viewed_at: row.offer_viewed_at || null,
+    offer_responded_at: row.offer_responded_at || null,
+    offer_expires_at: row.offer_status === 'Draft' ? null : row.offer_expires_at || null,
+    family_agreement_status: row.family_agreement_status || 'Pending',
+    confirmed_at: row.confirmed_at || null,
     distance_km: row.distance_km ?? null,
     nurse_note: row.nurse_note || '',
     admin_note: row.admin_note || '',
@@ -514,6 +530,7 @@ export function sanitizeNurseApplicationRow(row: any) {
     care_type: row.care_type,
     care_mode: row.care_mode || '12-Hour Duty',
     duty_frequency: row.duty_frequency || 'Continuous 12-Hour Shift',
+    risk_classification: row.risk_classification || 'Basic Assistance',
     locality: row.locality,
     city: row.city,
     shift_type: row.shift_type,
@@ -525,6 +542,7 @@ export function sanitizeNurseApplicationRow(row: any) {
       ? `₹${Number(row.daily_payout || 0).toLocaleString('en-IN')}/day (approx.)`
       : 'Discussed with Maruti Dreamkits Coordinator',
     care_notes: row.care_notes || '',
+    special_instructions: row.special_instructions || '',
     required_skills: safeJsonParse<string[]>(row.required_skills_json, []),
     require_verified_badge: Boolean(row.require_verified_badge),
     duty_status: row.duty_status || 'Open',

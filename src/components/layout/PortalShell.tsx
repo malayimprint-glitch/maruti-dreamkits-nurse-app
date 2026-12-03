@@ -313,7 +313,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const adminNav = [
     { href: '/admin/dashboard', label: tr('Overview', 'ओवरव्यू'), icon: LayoutDashboard },
     { href: '/admin/applications', label: tr('Nurse Applications', 'नर्स आवेदन'), icon: Users },
-    ...(isAdmin ? [{ href: '/admin/duties', label: tr('Match & Duties', 'मैचिंग और ड्यूटी'), icon: BriefcaseMedical }] : []),
+    { href: '/admin/duties', label: tr('Match & Duties', 'मैचिंग और ड्यूटी'), icon: BriefcaseMedical },
     { href: '/admin/community', label: tr('Community', 'कम्युनिटी'), icon: MessageSquare },
   ];
 
@@ -489,15 +489,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 <span>{tr('Nurses', 'नर्स')}</span>
               </Link>
               <Link
-                href={isAdmin ? '/admin/duties' : '/admin/applications'}
+                href="/admin/duties"
                 className="flex flex-col items-center justify-center"
-                aria-label={isAdmin ? tr('Duties', 'ड्यूटी') : tr('Review', 'समीक्षा')}
+                aria-label={tr('Duties', 'ड्यूटी')}
               >
                 <span className="-mt-6 flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-[#172B4D] text-white shadow-md active:scale-95">
-                  {isAdmin ? <BriefcaseMedical className="h-5 w-5" /> : <ClipboardCheck className="h-5 w-5" />}
+                  <BriefcaseMedical className="h-5 w-5" />
                 </span>
                 <span className="mt-0.5 text-[10px] font-bold text-[#172B4D]">
-                  {isAdmin ? tr('Duties', 'ड्यूटी') : tr('Review', 'समीक्षा')}
+                  {tr('Duties', 'ड्यूटी')}
                 </span>
               </Link>
               <Link

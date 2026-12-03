@@ -614,6 +614,20 @@ export function NurseDutiesPage() {
     }
   };
 
+  const [expandedConditions, setExpandedConditions] = useState<Record<number, boolean>>({});
+
+  const handleMarkViewed = async (offerId: number, currentOfferStatus?: string) => {
+    setExpandedConditions((prev) => ({ ...prev, [offerId]: !prev[offerId] }));
+    if (currentOfferStatus === 'Sent') {
+      try {
+        await apiRequest(`/api/duties/offers/${offerId}/view`, { method: 'POST' });
+        await load();
+      } catch {
+        // Non-blocking UI toggle
+      }
+    }
+  };
+
   const handleRespond = async (offerId: number, action: 'accept' | 'decline' | 'clarify') => {
     setBusyId(offerId);
     setNotice(null);
@@ -627,7 +641,7 @@ export function NurseDutiesPage() {
         tone: 'success',
         text:
           action === 'accept'
-            ? 'Duty offer accepted! Maruti Dreamkits Admin will send final Assignment Confirmation shortly.'
+            ? 'Duty offer accepted! Accepting an offer does not auto-confirm assignment — Maruti Dreamkits Admin will confirm once family agreement is finalized.'
             : 'Your response has been shared with the Maruti Dreamkits Care Coordinator.',
       });
     } catch (err: any) {
@@ -792,6 +806,7 @@ export function NurseDutiesPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono text-xs font-bold text-[#1BA39C]">{opp.duty_code}</span>
                               <StatusBadge status={opp.status} />
+                              {opp.risk_classification && <StatusBadge status={opp.risk_classification} />}
                               <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-[#172B4D]">
                                 {opp.care_mode}
                               </span>
@@ -915,16 +930,22 @@ export function NurseDutiesPage() {
             ) : (
               <div className="space-y-4">
                 {filteredApplications.map((app) => {
-                  const canRespondOffer = ['Duty Offer Received', 'Offer Received'].includes(app.status);
-                  const canWithdraw = [
-                    'Submitted',
-                    'Under Admin Review',
-                    'Under Review',
-                    'Shortlisted',
-                    'Duty Offer Received',
-                    'Offer Received',
-                    'Accepted',
-                  ].includes(app.status);
+                  const isFormalClosed = ['Expired', 'Cancelled'].includes(app.offer_status || '');
+                  const canRespondOffer =
+                    ['Duty Offer Received', 'Offer Received'].includes(app.status) && !isFormalClosed;
+                  const canWithdraw =
+                    [
+                      'Submitted',
+                      'Under Admin Review',
+                      'Under Review',
+                      'Shortlisted',
+                      'Duty Offer Received',
+                      'Offer Received',
+                      'Accepted',
+                    ].includes(app.status) && !isFormalClosed;
+                  const showConditions =
+                    Boolean(expandedConditions[app.id]) ||
+                    ['Viewed', 'Accepted', 'Assignment Confirmed'].includes(app.offer_status || '');
 
                   return (
                     <SurfaceCard key={app.id} className="p-5">
@@ -933,6 +954,8 @@ export function NurseDutiesPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold text-[#1BA39C]">{app.duty_code}</span>
                             <StatusBadge status={app.status} />
+                            {app.offer_status && <StatusBadge status={app.offer_status} />}
+                            {app.risk_classification && <StatusBadge status={app.risk_classification} />}
                             <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                               {app.care_mode || app.shift_type}
                             </span>
@@ -952,6 +975,9 @@ export function NurseDutiesPage() {
                           <p className="mt-1.5 text-[11px] text-slate-500">
                             Submitted: {new Date(app.submitted_at || app.created_at).toLocaleString()} • Last Updated:{' '}
                             {new Date(app.updated_at).toLocaleString()}
+                            {app.offer_expires_at
+                              ? ` • Offer Expires: ${new Date(app.offer_expires_at).toLocaleString()}`
+                              : ''}
                           </p>
                         </div>
                         <div className="text-left sm:text-right">
@@ -961,6 +987,49 @@ export function NurseDutiesPage() {
                           <p className="text-xs text-slate-500">{app.care_type}</p>
                         </div>
                       </div>
+
+                      {app.offer_status === 'Sent' && (
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-[#F0F7FC] px-3 py-2 text-xs text-[#145DA0]">
+                          <span>
+                            Formal Duty Offer received. Please review the duty conditions before responding.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkViewed(app.id, app.offer_status)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md bg-[#145DA0] px-3 text-[11px] font-semibold text-white hover:bg-[#0F487D]"
+                          >
+                            Review Duty Conditions
+                          </button>
+                        </div>
+                      )}
+
+                      {showConditions && (app.offer_conditions || app.special_instructions) && (
+                        <div className="mt-2.5 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-[#4A5D75]">
+                          {app.offer_conditions && (
+                            <p>
+                              <strong className="text-[#172B4D]">Duty Offer Conditions:</strong> {app.offer_conditions}
+                            </p>
+                          )}
+                          {app.special_instructions && (
+                            <p>
+                              <strong className="text-[#172B4D]">Special Clinical Instructions:</strong>{' '}
+                              {app.special_instructions}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {isFormalClosed && (
+                        <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                          This duty offer is currently marked <strong>{app.offer_status}</strong> and is closed for responses.
+                        </p>
+                      )}
+
+                      {app.status === 'Accepted' && (
+                        <p className="mt-2.5 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs text-teal-900">
+                          You accepted this duty offer. Final assignment confirmation will be issued by Maruti Dreamkits Admin once family agreement is completed.
+                        </p>
+                      )}
 
                       {app.nurse_note && (
                         <p className="mt-2.5 text-xs text-[#4A5D75]">
@@ -976,6 +1045,11 @@ export function NurseDutiesPage() {
 
                       {(canRespondOffer || canWithdraw) && (
                         <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+                          {canRespondOffer && (
+                            <p className="text-[11px] text-[#4A5D75]">
+                              Note: Accepting a formal duty offer does not auto-confirm the assignment. Maruti Dreamkits Admin confirms the assignment after family agreement.
+                            </p>
+                          )}
                           <input
                             type="text"
                             value={notes[app.id] || ''}

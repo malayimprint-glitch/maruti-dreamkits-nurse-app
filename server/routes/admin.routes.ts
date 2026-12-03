@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import {
+  adminScheduleBadgeAssessment,
+  applyCandidateAction,
   assessNurseSkill,
   assignNurseSubscriptionController,
   confirmDutyOffer,
@@ -9,8 +11,10 @@ import {
   getAdminMetrics,
   getApplicationDetail,
   getDutyMatches,
+  getMatchingWeightsController,
   getPlatformSettingsController,
   listAdminDuties,
+  listAdminMessages,
   listAdminSupportTickets,
   listApplications,
   listMarketplaceApplications,
@@ -18,12 +22,19 @@ import {
   listSubscriptionPlansController,
   listVerificationRulesController,
   recordBadgeAssessment,
+  recordFamilyAgreement,
   replySupportTicket,
   reviewClinicalScreening,
   reviewDocument,
+  sendAdminMessage,
   sendDutyOffer,
+  submitCandidateClinicalReview,
   submitClinicalRecommendation,
   updateDutyOfferStatus,
+  updateDutyRiskClassification,
+  updateFormalOfferAction,
+  updateMatchingWeightsController,
+  updateNurseVerificationStatus,
   updatePlatformSettingsController,
   updatePoliceVerification,
   updateStaffUserRole,
@@ -35,7 +46,7 @@ import { requireAdmin, requireReviewerOrAdmin } from '../middleware/auth.middlew
 
 export const adminRouter = Router();
 
-// Clinical Review & Competency routes (accessible to both Clinical Reviewers and Admins)
+// Clinical Review, Competency & Advisory Matching Inspection routes (accessible to Clinical Reviewers & Admins)
 adminRouter.get('/metrics', requireReviewerOrAdmin, getAdminMetrics);
 adminRouter.get('/applications', requireReviewerOrAdmin, listApplications);
 adminRouter.get('/applications/:userId', requireReviewerOrAdmin, getApplicationDetail);
@@ -46,24 +57,37 @@ adminRouter.post('/badge/:userId/assess', requireReviewerOrAdmin, recordBadgeAss
 adminRouter.get('/verification-rules', requireReviewerOrAdmin, listVerificationRulesController);
 adminRouter.put('/verification-rules/:id', requireReviewerOrAdmin, updateVerificationRuleController);
 
-// Strictly Admin-only operational, document approval, marketplace, subscription & financial controls
+// Clinical Reviewers can inspect masked care opportunities, classify risk, inspect matches, and submit clinical candidate reviews
+adminRouter.get('/duties', requireReviewerOrAdmin, listAdminDuties);
+adminRouter.patch('/duties/:dutyId/risk', requireReviewerOrAdmin, updateDutyRiskClassification);
+adminRouter.get('/duties/:dutyId/matches', requireReviewerOrAdmin, getDutyMatches);
+adminRouter.post('/duties/:dutyId/match', requireReviewerOrAdmin, getDutyMatches);
+adminRouter.post('/duties/:dutyId/clinical-review/:nurseId', requireReviewerOrAdmin, submitCandidateClinicalReview);
+adminRouter.get('/matching-weights', requireReviewerOrAdmin, getMatchingWeightsController);
+adminRouter.get('/messages', requireReviewerOrAdmin, listAdminMessages);
+
+// Strictly Admin-only operational, document approval, marketplace, offers, family agreement, weights, messaging & financial controls
 adminRouter.post('/applications/:userId/decision', requireAdmin, decideProfileStatus);
+adminRouter.post('/applications/:userId/verification-status', requireAdmin, updateNurseVerificationStatus);
 adminRouter.put('/applications/:userId/subscription', requireAdmin, assignNurseSubscriptionController);
 adminRouter.post('/documents/:docId/review', requireAdmin, reviewDocument);
 adminRouter.post('/police/:userId', requireAdmin, updatePoliceVerification);
 adminRouter.post('/badge/:userId/verify-payment', requireAdmin, verifyBadgePayment);
+adminRouter.post('/badge/:userId/schedule', requireAdmin, adminScheduleBadgeAssessment);
 adminRouter.get('/settings', requireAdmin, getPlatformSettingsController);
 adminRouter.put('/settings', requireAdmin, updatePlatformSettingsController);
+adminRouter.put('/matching-weights', requireAdmin, updateMatchingWeightsController);
 adminRouter.get('/subscription-plans', requireAdmin, listSubscriptionPlansController);
 adminRouter.put('/subscription-plans/:code', requireAdmin, updateSubscriptionPlanController);
-adminRouter.get('/duties', requireAdmin, listAdminDuties);
 adminRouter.post('/duties', requireAdmin, createDuty);
 adminRouter.get('/marketplace/applications', requireAdmin, listMarketplaceApplications);
-adminRouter.get('/duties/:dutyId/matches', requireAdmin, getDutyMatches);
-adminRouter.post('/duties/:dutyId/match', requireAdmin, getDutyMatches);
+adminRouter.post('/duties/:dutyId/candidates/:nurseId/action', requireAdmin, applyCandidateAction);
 adminRouter.post('/duties/:dutyId/offer', requireAdmin, sendDutyOffer);
+adminRouter.post('/duties/offers/:offerId/formal-action', requireAdmin, updateFormalOfferAction);
+adminRouter.post('/duties/offers/:offerId/family-agreement', requireAdmin, recordFamilyAgreement);
 adminRouter.post('/duties/offers/:offerId/status', requireAdmin, updateDutyOfferStatus);
 adminRouter.post('/duties/offers/:offerId/confirm', requireAdmin, confirmDutyOffer);
+adminRouter.post('/messages', requireAdmin, sendAdminMessage);
 adminRouter.get('/support', requireAdmin, listAdminSupportTickets);
 adminRouter.post('/support/:ticketId/reply', requireAdmin, replySupportTicket);
 adminRouter.get('/staff', requireAdmin, listStaffUsers);

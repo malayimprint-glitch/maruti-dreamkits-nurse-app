@@ -2,7 +2,6 @@ import type { Response } from 'express';
 import { type ApplicationStatus, type ProfileStatus } from '../config/constants';
 import { db, runInTransaction } from '../db/connection';
 import type { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { rankNursesForDutyWithGemini } from '../services/ai.service';
 import { addAuditLog, addNotification } from '../services/audit.service';
 import { getAdminDashboardData } from '../services/dashboard.service';
 import {
@@ -10,11 +9,14 @@ import {
   getSubscriptionPlans,
   notifyEligibleNursesForNewOpportunity,
 } from '../services/marketplace.service';
+import { evaluateTwoStageMatchesForDuty } from '../services/matching.service';
 import {
   getDocumentsWithHistory,
+  getMatchingWeights,
   getNurseSkillsWithDetails,
   getPlatformSettings,
   getVerificationRules,
+  saveMatchingWeights,
   savePlatformSettings,
 } from '../services/settings.service';
 import {
@@ -32,18 +34,25 @@ import {
   formatProfileRow,
   generateCode,
   hashPasswordSync,
-  haversineKm,
   safeJsonParse,
 } from '../utils/helpers';
 import {
+  adminMessageSchema,
+  adminScheduleAssessmentSchema,
   assessSkillSchema,
   assignNurseSubscriptionSchema,
   badgeAssessSchema,
+  candidateActionSchema,
+  clinicalDutyReviewSchema,
   clinicalRecommendationSchema,
   confirmOfferSchema,
   createDutySchema,
   createStaffSchema,
   documentReviewSchema,
+  dutyRiskUpdateSchema,
+  familyAgreementSchema,
+  formalOfferActionSchema,
+  matchingWeightsSchema,
   parseOrThrow,
   platformSettingsSchema,
   policeAdminUpdateSchema,
@@ -55,18 +64,28 @@ import {
   updateApplicationStatusSchema,
   updateRoleSchema,
   verificationRuleUpdateSchema,
+  verificationStatusUpdateSchema,
   verifyBadgePaymentSchema,
 } from '../validation/schemas';
 
 export const getAdminMetrics = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-  const data = getAdminDashboardData();
+  const data = getAdminDashboardData({
+    dateRange: String(req.query.dateRange || ''),
+    fromDate: String(req.query.fromDate || ''),
+    toDate: String(req.query.toDate || ''),
+    q: String(req.query.q || ''),
+    auditRole: String(req.query.auditRole || ''),
+    auditAction: String(req.query.auditAction || ''),
+  });
   res.json({
     ok: true,
     metrics: data.metrics,
+    appliedFilters: data.appliedFilters,
     recentAuditActivities: data.recentAuditActivities,
     recentAudit: data.recentAudit,
     recentSupport: req.user!.role === 'admin' ? data.recentSupport : [],
     platformSettings: getPlatformSettings(),
+    matchingWeights: getMatchingWeights(),
     verificationRulesCount: getVerificationRules().length,
   });
 });
@@ -218,7 +237,20 @@ export const getApplicationDetail = asyncHandler(async (req: AuthenticatedReques
     )
     .all(nurseId);
   const auditLogs = db
-    .prepare('SELECT * FROM audit_logs WHERE target_nurse_id = ? ORDER BY created_at DESC, id DESC LIMIT 50')
+    .prepare('SELECT * FROM audit_logs WHERE target_nurse_id = ? ORDER BY created_at DESC, id DESC LIMIT 60')
+    .all(nurseId) as any[];
+  const assessmentHistory = auditLogs.filter((log) =>
+    /BADGE_|ASSESSMENT_|SCREENING_|SKILL_COMPETENCY_|CLINICAL_/.test(String(log.action || ''))
+  );
+  const messages = db
+    .prepare(
+      `SELECT m.*, d.duty_code, d.title as duty_title
+       FROM admin_messages m
+       LEFT JOIN duties d ON d.id = m.related_duty_id
+       WHERE m.nurse_id = ?
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT 40`
+    )
     .all(nurseId);
   const completion = computeProfileCompletion(
     profile,
@@ -248,6 +280,8 @@ export const getApplicationDetail = asyncHandler(async (req: AuthenticatedReques
     offers,
     duties: offers,
     auditLogs,
+    assessmentHistory,
+    messages,
     completion,
     allowedProfileTransitions,
     subscription,
@@ -256,6 +290,102 @@ export const getApplicationDetail = asyncHandler(async (req: AuthenticatedReques
     platformSettings: settings,
     verificationRules: getVerificationRules(),
   });
+});
+
+export const updateNurseVerificationStatus = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const nurseId = Number(req.params.userId);
+  if (!Number.isInteger(nurseId) || nurseId <= 0) {
+    throw new AppError(400, 'Invalid nurse ID.', 'INVALID_ID');
+  }
+
+  const { verification_status, reason } = parseOrThrow(verificationStatusUpdateSchema, req.body);
+
+  const existing = db
+    .prepare('SELECT verification_status FROM nurse_profiles WHERE user_id = ?')
+    .get(nurseId) as { verification_status: string } | undefined;
+  if (!existing) {
+    throw new AppError(404, 'Nurse profile not found.', 'NOT_FOUND');
+  }
+
+  runInTransaction(() => {
+    db.prepare("UPDATE nurse_profiles SET verification_status = ?, updated_at = datetime('now') WHERE user_id = ?").run(
+      verification_status,
+      nurseId
+    );
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      nurseId,
+      'VERIFICATION_STATUS_UPDATED',
+      reason,
+      { from: existing.verification_status, to: verification_status }
+    );
+    addNotification(
+      nurseId,
+      `Verification Status Updated: ${verification_status}`,
+      `Maruti Dreamkits Admin updated your verification status to "${verification_status}". Note: ${reason}`,
+      verification_status === 'Verified' ? 'success' : verification_status === 'Issue Found' || verification_status === 'Expired' ? 'warning' : 'info',
+      '/nurse/dashboard'
+    );
+  });
+
+  res.json({ ok: true, verificationStatus: verification_status });
+});
+
+export const adminScheduleBadgeAssessment = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const nurseId = Number(req.params.userId);
+  if (!Number.isInteger(nurseId) || nurseId <= 0) {
+    throw new AppError(400, 'Invalid nurse ID.', 'INVALID_ID');
+  }
+
+  const data = parseOrThrow(adminScheduleAssessmentSchema, req.body);
+  const existing = db.prepare('SELECT * FROM badge_applications WHERE user_id = ?').get(nurseId) as any;
+  if (!existing) {
+    throw new AppError(404, 'Badge application record not found.', 'NOT_FOUND');
+  }
+
+  const updated = runInTransaction(() => {
+    db.prepare(
+      `UPDATE badge_applications SET
+        slot_date = ?,
+        slot_time = ?,
+        assessment_centre = ?,
+        assessment_mode = ?,
+        assessment_status = 'Slot Booked',
+        badge_status = CASE WHEN badge_status = 'Verified' THEN badge_status ELSE 'Assessment Scheduled' END,
+        updated_at = datetime('now')
+       WHERE user_id = ?`
+    ).run(data.slot_date, data.slot_time, data.assessment_centre, data.assessment_mode, nurseId);
+
+    recomputeNurseVerificationStatus(nurseId);
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      nurseId,
+      'BADGE_ASSESSMENT_SCHEDULED_BY_ADMIN',
+      `${data.slot_date} (${data.slot_time}) at ${data.assessment_centre} — ${data.reason}`,
+      {
+        slot_date: data.slot_date,
+        slot_time: data.slot_time,
+        assessment_centre: data.assessment_centre,
+        assessment_mode: data.assessment_mode,
+      }
+    );
+    addNotification(
+      nurseId,
+      'Clinical Assessment Scheduled by Admin',
+      `Your assessment is scheduled for ${data.slot_date} (${data.slot_time}) at ${data.assessment_centre} (${data.assessment_mode}). Note: ${data.reason}`,
+      'info',
+      '/nurse/verified-badge'
+    );
+
+    const saved = db.prepare('SELECT * FROM badge_applications WHERE user_id = ?').get(nurseId) as any;
+    return { ...saved, approved_services: safeJsonParse(saved.approved_services_json, []) };
+  });
+
+  res.json({ ok: true, badge: updated });
 });
 
 export const decideProfileStatus = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -891,7 +1021,8 @@ export const updateVerificationRuleController = asyncHandler(async (req: Authent
   res.json({ ok: true, rule: updated });
 });
 
-export const listAdminDuties = asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+export const listAdminDuties = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const isAdmin = req.user!.role === 'admin';
   const duties = db.prepare('SELECT * FROM duties ORDER BY created_at DESC').all() as any[];
   const offers = db
     .prepare(
@@ -913,20 +1044,41 @@ export const listAdminDuties = asyncHandler(async (_req: AuthenticatedRequest, r
   const byDuty: Record<number, any[]> = {};
   for (const o of offers) {
     if (!byDuty[o.duty_id]) byDuty[o.duty_id] = [];
+    const safeOffer = isAdmin
+      ? o
+      : {
+          ...o,
+          family_agreement_notes: '',
+        };
     byDuty[o.duty_id].push({
-      ...o,
+      ...safeOffer,
       eligibility_snapshot: safeJsonParse(o.eligibility_snapshot_json, {}),
     });
   }
 
   res.json({
     ok: true,
-    duties: duties.map((d) => ({
-      ...d,
-      show_compensation: Boolean(Number(d.show_compensation ?? 1) === 1),
-      required_skills: safeJsonParse<string[]>(d.required_skills_json, []),
-      offers: byDuty[d.id] || [],
-    })),
+    duties: duties.map((d) => {
+      const base: any = {
+        ...d,
+        show_compensation: Boolean(Number(d.show_compensation ?? 1) === 1),
+        require_skill_evidence: Boolean(Number(d.require_skill_evidence ?? 0) === 1),
+        require_competency_assessment: Boolean(Number(d.require_competency_assessment ?? 0) === 1),
+        require_verified_badge: Boolean(Number(d.require_verified_badge ?? 0) === 1),
+        require_police_verified: Boolean(Number(d.require_police_verified ?? 0) === 1),
+        require_council_registration: Boolean(Number(d.require_council_registration ?? 0) === 1),
+        required_skills: safeJsonParse<string[]>(d.required_skills_json, []),
+        offers: byDuty[d.id] || [],
+      };
+      // Protect sensitive family contact PII from non-Admin roles (Clinical Reviewers inspect clinical risk only)
+      if (!isAdmin) {
+        delete base.family_contact_name;
+        delete base.family_phone;
+        delete base.exact_address;
+        delete base.patient_private_notes;
+      }
+      return base;
+    }),
   });
 });
 
@@ -939,7 +1091,7 @@ export const listMarketplaceApplications = asyncHandler(async (req: Authenticate
     .prepare(
       `SELECT o.*,
               d.duty_code, d.title as duty_title, d.care_type, d.care_mode, d.duty_frequency,
-              d.locality as duty_locality, d.city as duty_city, d.shift_type, d.start_date,
+              d.risk_classification, d.locality as duty_locality, d.city as duty_city, d.shift_type, d.start_date,
               d.duration_days, d.daily_payout, d.show_compensation, d.status as duty_status,
               u.full_name as nurse_name, u.mobile as nurse_mobile, u.email as nurse_email,
               p.city as nurse_city, p.locality as nurse_locality, p.qualification, p.experience_years,
@@ -961,14 +1113,14 @@ export const listMarketplaceApplications = asyncHandler(async (req: Authenticate
     .all() as any[];
 
   if (statusFilter && statusFilter !== 'All') {
-    rows = rows.filter((r) => r.status === statusFilter);
+    rows = rows.filter((r) => r.status === statusFilter || r.offer_status === statusFilter);
   }
   if (Number.isInteger(dutyIdFilter) && dutyIdFilter > 0) {
     rows = rows.filter((r) => r.duty_id === dutyIdFilter);
   }
   if (search) {
     rows = rows.filter((r) =>
-      `${r.duty_code} ${r.duty_title} ${r.nurse_name} ${r.nurse_mobile} ${r.duty_locality} ${r.duty_city} ${r.status}`
+      `${r.duty_code} ${r.duty_title} ${r.nurse_name} ${r.nurse_mobile} ${r.duty_locality} ${r.duty_city} ${r.status} ${r.offer_status || ''}`
         .toLowerCase()
         .includes(search)
     );
@@ -987,18 +1139,26 @@ export const listMarketplaceApplications = asyncHandler(async (req: Authenticate
 export const createDuty = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const data = parseOrThrow(createDutySchema, req.body);
 
+  const isHighRisk = data.risk_classification === 'High-Risk Clinical Care';
+  const requireSkillEvidence = data.require_skill_evidence || isHighRisk;
+  const requireCompetencyAssessment = data.require_competency_assessment || isHighRisk;
+  const initialClinicalReviewStatus = isHighRisk ? 'Pending Clinical Review' : 'Not Required';
+
   const { created, notifiedCount } = runInTransaction(() => {
     const dutyCode = generateCode('MDK-DT', 4);
     const info = db
       .prepare(
         `INSERT INTO duties (
-          duty_code, title, care_type, care_mode, duty_frequency, locality, city, lat, lng,
-          shift_type, start_date, duration_days, daily_payout, show_compensation,
+          duty_code, title, care_type, care_mode, duty_frequency, risk_classification,
+          locality, city, lat, lng,
+          shift_type, start_date, duration_days, daily_payout, show_compensation, status,
           min_qualification, min_experience_years, required_skills_json,
+          require_skill_evidence, require_competency_assessment,
           require_verified_badge, require_police_verified, require_council_registration,
-          care_notes, family_contact_name, family_phone, exact_address, patient_private_notes,
+          care_notes, special_instructions, clinical_review_status,
+          family_contact_name, family_phone, exact_address, patient_private_notes,
           created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         dutyCode,
@@ -1006,6 +1166,7 @@ export const createDuty = asyncHandler(async (req: AuthenticatedRequest, res: Re
         data.care_type,
         data.care_mode,
         data.duty_frequency,
+        data.risk_classification,
         data.locality,
         data.city,
         data.lat ?? null,
@@ -1015,13 +1176,18 @@ export const createDuty = asyncHandler(async (req: AuthenticatedRequest, res: Re
         data.duration_days,
         data.daily_payout,
         data.show_compensation ? 1 : 0,
+        data.status,
         data.min_qualification,
         data.min_experience_years,
         JSON.stringify(data.required_skills),
+        requireSkillEvidence ? 1 : 0,
+        requireCompetencyAssessment ? 1 : 0,
         data.require_verified_badge ? 1 : 0,
         data.require_police_verified ? 1 : 0,
         data.require_council_registration ? 1 : 0,
         data.care_notes,
+        data.special_instructions,
+        initialClinicalReviewStatus,
         data.family_contact_name,
         data.family_phone,
         data.exact_address,
@@ -1030,7 +1196,7 @@ export const createDuty = asyncHandler(async (req: AuthenticatedRequest, res: Re
       );
 
     const row = db.prepare('SELECT * FROM duties WHERE id = ?').get(info.lastInsertRowid) as any;
-    const notified = notifyEligibleNursesForNewOpportunity(row);
+    const notified = data.status === 'Open' ? notifyEligibleNursesForNewOpportunity(row) : 0;
 
     addAuditLog(
       req.user!.id,
@@ -1038,8 +1204,15 @@ export const createDuty = asyncHandler(async (req: AuthenticatedRequest, res: Re
       req.user!.role,
       null,
       'DUTY_CREATED',
-      `Created care opportunity ${dutyCode}: "${data.title}" (${data.care_mode}, ${data.locality}, ${data.city}; notified ${notified} eligible nurses)`,
-      { dutyId: row.id, dutyCode, city: data.city, careMode: data.care_mode, notifiedCount: notified }
+      `Created care opportunity ${dutyCode}: "${data.title}" [${data.risk_classification}] (${data.care_mode}, ${data.locality}, ${data.city}; notified ${notified} eligible nurses)`,
+      {
+        dutyId: row.id,
+        dutyCode,
+        city: data.city,
+        careMode: data.care_mode,
+        riskClassification: data.risk_classification,
+        notifiedCount: notified,
+      }
     );
     return { created: row, notifiedCount: notified };
   });
@@ -1050,10 +1223,122 @@ export const createDuty = asyncHandler(async (req: AuthenticatedRequest, res: Re
     duty: {
       ...created,
       show_compensation: Boolean(Number(created.show_compensation ?? 1) === 1),
+      require_skill_evidence: Boolean(Number(created.require_skill_evidence ?? 0) === 1),
+      require_competency_assessment: Boolean(Number(created.require_competency_assessment ?? 0) === 1),
       required_skills: safeJsonParse(created.required_skills_json, []),
       offers: [],
     },
   });
+});
+
+export const updateDutyRiskClassification = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const dutyId = Number(req.params.dutyId);
+  if (!Number.isInteger(dutyId) || dutyId <= 0) {
+    throw new AppError(400, 'Invalid duty ID.', 'INVALID_ID');
+  }
+
+  const data = parseOrThrow(dutyRiskUpdateSchema, req.body);
+  const existing = db.prepare('SELECT * FROM duties WHERE id = ?').get(dutyId) as any;
+  if (!existing) {
+    throw new AppError(404, 'Care opportunity not found.', 'NOT_FOUND');
+  }
+
+  const nextClinicalStatus =
+    data.clinical_review_status ||
+    (req.user!.role === 'clinical_reviewer'
+      ? 'Clinically Cleared'
+      : data.risk_classification === 'High-Risk Clinical Care'
+        ? 'Pending Clinical Review'
+        : existing.clinical_review_status || 'Not Required');
+
+  const updated = runInTransaction(() => {
+    db.prepare(
+      `UPDATE duties SET
+        risk_classification = ?,
+        min_qualification = COALESCE(?, min_qualification),
+        min_experience_years = COALESCE(?, min_experience_years),
+        require_skill_evidence = COALESCE(?, require_skill_evidence),
+        require_competency_assessment = COALESCE(?, require_competency_assessment),
+        require_verified_badge = COALESCE(?, require_verified_badge),
+        require_police_verified = COALESCE(?, require_police_verified),
+        require_council_registration = COALESCE(?, require_council_registration),
+        clinical_review_status = ?,
+        clinical_review_notes = ?,
+        clinical_reviewed_by = ?,
+        clinical_reviewed_at = datetime('now')
+       WHERE id = ?`
+    ).run(
+      data.risk_classification,
+      data.min_qualification ?? null,
+      data.min_experience_years ?? null,
+      data.require_skill_evidence === undefined ? null : data.require_skill_evidence ? 1 : 0,
+      data.require_competency_assessment === undefined ? null : data.require_competency_assessment ? 1 : 0,
+      data.require_verified_badge === undefined ? null : data.require_verified_badge ? 1 : 0,
+      data.require_police_verified === undefined ? null : data.require_police_verified ? 1 : 0,
+      data.require_council_registration === undefined ? null : data.require_council_registration ? 1 : 0,
+      nextClinicalStatus,
+      data.clinical_review_notes,
+      req.user!.id,
+      dutyId
+    );
+
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      null,
+      'DUTY_RISK_CLASSIFICATION_UPDATED',
+      `${existing.duty_code}: classified as "${data.risk_classification}" (${nextClinicalStatus}) — ${data.clinical_review_notes}`,
+      {
+        dutyId,
+        dutyCode: existing.duty_code,
+        fromRisk: existing.risk_classification,
+        toRisk: data.risk_classification,
+        clinicalReviewStatus: nextClinicalStatus,
+      }
+    );
+
+    return db.prepare('SELECT * FROM duties WHERE id = ?').get(dutyId) as any;
+  });
+
+  const safeDuty: any = {
+    ...updated,
+    show_compensation: Boolean(Number(updated.show_compensation ?? 1) === 1),
+    require_skill_evidence: Boolean(Number(updated.require_skill_evidence ?? 0) === 1),
+    require_competency_assessment: Boolean(Number(updated.require_competency_assessment ?? 0) === 1),
+    required_skills: safeJsonParse(updated.required_skills_json, []),
+  };
+  if (req.user!.role !== 'admin') {
+    delete safeDuty.family_contact_name;
+    delete safeDuty.family_phone;
+    delete safeDuty.exact_address;
+    delete safeDuty.patient_private_notes;
+  }
+
+  res.json({ ok: true, duty: safeDuty });
+});
+
+export const getMatchingWeightsController = asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ ok: true, weights: getMatchingWeights() });
+});
+
+export const updateMatchingWeightsController = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const weights = parseOrThrow(matchingWeightsSchema, req.body);
+  const saved = runInTransaction(() => {
+    const out = saveMatchingWeights(weights, req.user!.id);
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      null,
+      'MATCHING_WEIGHTS_UPDATED',
+      `Updated matching weights (Experience ${out.experience}%, Skill Evidence ${out.skill_evidence}%, Qualifications ${out.qualifications}%, Location ${out.location}%, Availability ${out.availability}%, Performance ${out.performance}%)`,
+      { ...out }
+    );
+    return out;
+  });
+
+  res.json({ ok: true, weights: saved });
 });
 
 export const getDutyMatches = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -1066,138 +1351,256 @@ export const getDutyMatches = asyncHandler(async (req: AuthenticatedRequest, res
   if (!duty) {
     throw new AppError(404, 'Duty not found.', 'NOT_FOUND');
   }
-  const reqSkills = safeJsonParse<string[]>(duty.required_skills_json, []);
 
-  const nurses = db
-    .prepare(
-      `SELECT u.id as nurse_id, u.full_name, u.mobile, u.email,
-              p.city, p.locality, p.state, p.qualification, p.experience_years, p.lat, p.lng,
-              p.travel_radius_km, p.availability_type, p.skills_json,
-              p.shift_preferences_json, p.application_status, p.verification_status,
-              COALESCE(b.badge_status, 'Not Available') as badge_status,
-              COALESCE(pv.status, 'Not Started') as police_status,
-              s.knowledge_score
-       FROM users u
-       JOIN nurse_profiles p ON p.user_id = u.id
-       LEFT JOIN badge_applications b ON b.user_id = u.id
-       LEFT JOIN police_verifications pv ON pv.user_id = u.id
-       LEFT JOIN ai_screenings s ON s.user_id = u.id
-       WHERE u.role = 'nurse' AND u.is_active = 1 AND p.application_status = 'Approved'`
-    )
-    .all() as any[];
-
-  const eligibleNurses = nurses.filter((n) => !duty.require_verified_badge || n.badge_status === 'Verified');
-
-  const existingOffers = db
-    .prepare('SELECT nurse_id, status FROM duty_offers WHERE duty_id = ?')
-    .all(dutyId) as { nurse_id: number; status: string }[];
-  const offerMap = new Map(existingOffers.map((o) => [o.nurse_id, o.status]));
-
-  let baseCandidates = eligibleNurses
-    .map((n) => {
-      const skills = safeJsonParse<{ id: string; level: string }[]>(n.skills_json, []);
-      const shifts = safeJsonParse<string[]>(n.shift_preferences_json, []);
-      const skillIds = skills.map((s) => s.id);
-      const matchedSkills = reqSkills.filter((sk) => skillIds.includes(sk));
-      const skillRatio = reqSkills.length ? matchedSkills.length / reqSkills.length : 1;
-      const distKm = haversineKm(duty.lat, duty.lng, n.lat, n.lng);
-      const withinRadius = distKm === null ? true : distKm <= (n.travel_radius_km || 15);
-      const isVerifiedBadge = n.badge_status === 'Verified';
-      const shiftMatches = shifts.some((sh) => duty.shift_type.toLowerCase().includes(sh.toLowerCase().split(' ')[0]));
-
-      let score = 45;
-      score += Math.round(skillRatio * 28);
-      if (withinRadius) score += 12;
-      if (isVerifiedBadge) score += 10;
-      if (shiftMatches) score += 5;
-      score = Math.max(15, Math.min(100, score));
-
-      const reasons: string[] = [];
-      if (isVerifiedBadge) reasons.push('Maruti Dreamkits Verified Badge');
-      if (matchedSkills.length) reasons.push(`${matchedSkills.length}/${reqSkills.length || 1} required skills matched`);
-      if (distKm !== null) reasons.push(`${distKm} km away (radius ${n.travel_radius_km} km)`);
-      if (shiftMatches) reasons.push('Shift preference aligned');
-
-      return {
-        nurseId: n.nurse_id,
-        nurse_id: n.nurse_id,
-        fullName: n.full_name,
-        full_name: n.full_name,
-        mobile: n.mobile,
-        city: n.city,
-        locality: n.locality,
-        qualification: n.qualification,
-        experienceYears: Number(n.experience_years || 0),
-        verifiedBadge: isVerifiedBadge,
-        badge_status: n.badge_status,
-        police_status: n.police_status,
-        verification_status: n.verification_status,
-        distanceKm: distKm,
-        distance_km: distKm,
-        travelRadiusKm: Number(n.travel_radius_km || 10),
-        within_radius: withinRadius,
-        skills,
-        shiftPreferences: shifts,
-        screeningScore: n.knowledge_score ?? null,
-        matchScore: score,
-        match_score: score,
-        rationale: reasons.join(' • ') || 'Approved nurse eligible for assignment',
-        match_reason: reasons.join(' • ') || 'Approved nurse eligible for assignment',
-        existing_offer_status: offerMap.get(n.nurse_id) || null,
-      };
-    })
-    .sort((a, b) => b.matchScore - a.matchScore);
-
-  if (baseCandidates.length > 0 && (process.env.GEMINI_API_KEY || '').trim()) {
-    try {
-      const rankings = await rankNursesForDutyWithGemini({
-        duty: {
-          title: duty.title,
-          careType: duty.care_type,
-          locality: duty.locality,
-          city: duty.city,
-          shiftType: duty.shift_type,
-          requiredSkills: reqSkills,
-          requireVerifiedBadge: Boolean(duty.require_verified_badge),
-          careNotes: duty.care_notes || '',
-        },
-        candidates: baseCandidates.map((c) => ({
-          nurseId: c.nurseId,
-          fullName: c.fullName,
-          qualification: c.qualification,
-          experienceYears: c.experienceYears,
-          city: c.city,
-          locality: c.locality,
-          distanceKm: c.distanceKm,
-          travelRadiusKm: c.travelRadiusKm,
-          verifiedBadge: c.verifiedBadge,
-          skills: c.skills,
-          shiftPreferences: c.shiftPreferences,
-          screeningScore: c.screeningScore,
-        })),
-      });
-
-      const rankMap = new Map(rankings.map((r) => [r.nurseId, r]));
-      baseCandidates = baseCandidates
-        .map((c) => {
-          const aiRank = rankMap.get(c.nurseId);
-          return aiRank
-            ? { ...c, matchScore: aiRank.matchScore, match_score: aiRank.matchScore, rationale: aiRank.rationale, match_reason: aiRank.rationale }
-            : c;
-        })
-        .sort((a, b) => b.matchScore - a.matchScore);
-    } catch {
-      // Keep deterministic ranking if Gemini call fails transiently
-    }
+  const result = evaluateTwoStageMatchesForDuty(duty);
+  const safeDuty: any = {
+    ...duty,
+    show_compensation: Boolean(Number(duty.show_compensation ?? 1) === 1),
+    require_skill_evidence: Boolean(Number(duty.require_skill_evidence ?? 0) === 1),
+    require_competency_assessment: Boolean(Number(duty.require_competency_assessment ?? 0) === 1),
+    required_skills: safeJsonParse<string[]>(duty.required_skills_json, []),
+  };
+  if (req.user!.role !== 'admin') {
+    delete safeDuty.family_contact_name;
+    delete safeDuty.family_phone;
+    delete safeDuty.exact_address;
+    delete safeDuty.patient_private_notes;
   }
 
   res.json({
     ok: true,
-    duty,
-    candidates: baseCandidates,
-    matches: baseCandidates,
-    message: baseCandidates.length === 0 ? 'No eligible Approved nurses found for this duty.' : undefined,
+    duty: safeDuty,
+    summary: result.summary,
+    weights: result.weights,
+    advisoryNotice:
+      'Recommendations are strictly advisory based on Stage A hard eligibility gates and Stage B configurable weights. Final selection and assignment confirmation always remain with Maruti Dreamkits Admin.',
+    candidates: result.candidates,
+    matches: result.candidates,
+    message:
+      result.summary.totalEligible === 0
+        ? 'No nurses currently pass all hard eligibility filters. Inspect Clinical Review Required or Not Eligible candidates below.'
+        : undefined,
   });
+});
+
+export const applyCandidateAction = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const dutyId = Number(req.params.dutyId);
+  const nurseId = Number(req.params.nurseId);
+  if (!Number.isInteger(dutyId) || dutyId <= 0 || !Number.isInteger(nurseId) || nurseId <= 0) {
+    throw new AppError(400, 'Invalid duty ID or nurse ID.', 'INVALID_ID');
+  }
+
+  const { action, reason, isOverride } = parseOrThrow(candidateActionSchema, req.body);
+
+  const duty = db.prepare('SELECT * FROM duties WHERE id = ?').get(dutyId) as any;
+  if (!duty) {
+    throw new AppError(404, 'Care opportunity not found.', 'NOT_FOUND');
+  }
+  const nurse = db
+    .prepare(
+      "SELECT u.id, u.full_name, p.application_status FROM users u JOIN nurse_profiles p ON p.user_id = u.id WHERE u.id = ? AND u.role = 'nurse'"
+    )
+    .get(nurseId) as { id: number; full_name: string; application_status: string } | undefined;
+  if (!nurse) {
+    throw new AppError(404, 'Nurse not found.', 'NOT_FOUND');
+  }
+
+  const evalResult = evaluateTwoStageMatchesForDuty(duty);
+  const candidate = evalResult.candidates.find((c) => c.nurseId === nurseId);
+  const overrideTriggered =
+    Boolean(isOverride) ||
+    (action === 'shortlist' &&
+      candidate !== undefined &&
+      !['Strong Match', 'Possible Match'].includes(candidate.classification));
+
+  const actionStatusMap: Record<typeof action, string> = {
+    shortlist: 'Shortlisted',
+    exclude: 'Excluded',
+    request_evidence: 'Evidence Requested',
+    refer_clinical_review: 'Referred to Clinical Review',
+    add_remark: candidate?.adminDecision?.admin_status || 'None',
+  };
+  const nextAdminStatus = actionStatusMap[action];
+
+  const savedDecision = runInTransaction(() => {
+    const existing = db
+      .prepare('SELECT * FROM duty_candidate_decisions WHERE duty_id = ? AND nurse_id = ?')
+      .get(dutyId, nurseId) as any;
+
+    const nextClinicalReviewStatus =
+      action === 'refer_clinical_review'
+        ? 'Pending Clinical Review'
+        : existing?.clinical_review_status || 'Not Required';
+
+    db.prepare(
+      `INSERT INTO duty_candidate_decisions (
+        duty_id, nurse_id, admin_status, admin_remarks,
+        override_applied, override_reason, clinical_review_status,
+        updated_by, updated_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+      ON CONFLICT(duty_id, nurse_id) DO UPDATE SET
+        admin_status = excluded.admin_status,
+        admin_remarks = excluded.admin_remarks,
+        override_applied = CASE WHEN excluded.override_applied = 1 THEN 1 ELSE duty_candidate_decisions.override_applied END,
+        override_reason = CASE WHEN excluded.override_applied = 1 THEN excluded.override_reason ELSE duty_candidate_decisions.override_reason END,
+        clinical_review_status = CASE WHEN ? = 'refer_clinical_review' THEN 'Pending Clinical Review' ELSE duty_candidate_decisions.clinical_review_status END,
+        updated_by = excluded.updated_by,
+        updated_at = datetime('now')`
+    ).run(
+      dutyId,
+      nurseId,
+      nextAdminStatus,
+      reason,
+      overrideTriggered ? 1 : 0,
+      overrideTriggered ? reason : '',
+      nextClinicalReviewStatus,
+      req.user!.id,
+      action
+    );
+
+    if (action === 'shortlist') {
+      const existingOffer = db
+        .prepare('SELECT id, status FROM duty_offers WHERE duty_id = ? AND nurse_id = ?')
+        .get(dutyId, nurseId) as { id: number; status: string } | undefined;
+
+      if (existingOffer) {
+        if (['Submitted', 'Under Admin Review', 'Under Review'].includes(existingOffer.status)) {
+          db.prepare("UPDATE duty_offers SET status = 'Shortlisted', admin_note = ?, updated_at = datetime('now') WHERE id = ?").run(
+            reason,
+            existingOffer.id
+          );
+        }
+      } else {
+        db.prepare(
+          `INSERT INTO duty_offers (
+            duty_id, nurse_id, source, status, offer_status, distance_km, ai_match_score, ai_match_reason, admin_note
+          ) VALUES (?, ?, 'admin_offer', 'Shortlisted', NULL, ?, 0, ?, ?)`
+        ).run(
+          dutyId,
+          nurseId,
+          candidate?.distanceKm ?? null,
+          candidate?.rationale || 'Shortlisted by Maruti Dreamkits Admin',
+          reason
+        );
+      }
+
+      addNotification(
+        nurseId,
+        `Shortlisted for Care Opportunity (${duty.duty_code})`,
+        `Maruti Dreamkits Admin has shortlisted your profile for "${duty.title}" (${duty.locality}, ${duty.city}). This is not a confirmed assignment yet.`,
+        'success',
+        '/nurse/duties'
+      );
+    } else if (action === 'request_evidence') {
+      db.prepare(
+        `INSERT INTO admin_messages (nurse_id, sender_id, sender_name, sender_role, category, subject, body, related_duty_id)
+         VALUES (?, ?, ?, ?, 'Additional Documents', ?, ?, ?)`
+      ).run(
+        nurseId,
+        req.user!.id,
+        req.user!.full_name,
+        req.user!.role,
+        `Additional Evidence Requested (${duty.duty_code})`,
+        `Regarding care opportunity ${duty.duty_code} ("${duty.title}", ${duty.locality}, ${duty.city}): ${reason}`,
+        dutyId
+      );
+      addNotification(
+        nurseId,
+        `Additional Evidence Requested (${duty.duty_code})`,
+        `Admin requested supporting documents or skill evidence for "${duty.title}": ${reason}`,
+        'warning',
+        '/nurse/notifications'
+      );
+    } else if (action === 'exclude') {
+      const existingOffer = db
+        .prepare('SELECT id, status FROM duty_offers WHERE duty_id = ? AND nurse_id = ?')
+        .get(dutyId, nurseId) as { id: number; status: string } | undefined;
+      if (existingOffer && !['Assignment Confirmed', 'Confirmed'].includes(existingOffer.status)) {
+        db.prepare("UPDATE duty_offers SET status = 'Not Selected', admin_note = ?, updated_at = datetime('now') WHERE id = ?").run(
+          reason,
+          existingOffer.id
+        );
+      }
+    }
+
+    const auditAction =
+      overrideTriggered && action === 'shortlist'
+        ? 'MATCHING_MANUAL_OVERRIDE_SHORTLIST'
+        : `CANDIDATE_${action.toUpperCase()}`;
+
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      nurseId,
+      auditAction,
+      `${duty.duty_code} — ${action}${overrideTriggered ? ' [MANUAL OVERRIDE]' : ''}: ${reason}`,
+      {
+        dutyId,
+        dutyCode: duty.duty_code,
+        action,
+        overrideTriggered,
+        previousClassification: candidate?.classification || 'Unknown',
+      }
+    );
+
+    return db
+      .prepare('SELECT * FROM duty_candidate_decisions WHERE duty_id = ? AND nurse_id = ?')
+      .get(dutyId, nurseId);
+  });
+
+  res.json({ ok: true, decision: savedDecision, overrideApplied: overrideTriggered });
+});
+
+export const submitCandidateClinicalReview = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const dutyId = Number(req.params.dutyId);
+  const nurseId = Number(req.params.nurseId);
+  if (!Number.isInteger(dutyId) || dutyId <= 0 || !Number.isInteger(nurseId) || nurseId <= 0) {
+    throw new AppError(400, 'Invalid duty ID or nurse ID.', 'INVALID_ID');
+  }
+
+  const { decision, remarks } = parseOrThrow(clinicalDutyReviewSchema, req.body);
+
+  const duty = db.prepare('SELECT id, duty_code, title FROM duties WHERE id = ?').get(dutyId) as any;
+  if (!duty) {
+    throw new AppError(404, 'Care opportunity not found.', 'NOT_FOUND');
+  }
+  const nurse = db.prepare("SELECT id, full_name FROM users WHERE id = ? AND role = 'nurse'").get(nurseId) as any;
+  if (!nurse) {
+    throw new AppError(404, 'Nurse not found.', 'NOT_FOUND');
+  }
+
+  const saved = runInTransaction(() => {
+    db.prepare(
+      `INSERT INTO duty_candidate_decisions (
+        duty_id, nurse_id, clinical_review_status, clinical_reviewer_remarks,
+        clinical_reviewed_by, clinical_reviewed_at, updated_by, updated_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, datetime('now'), ?, datetime('now'), datetime('now'))
+      ON CONFLICT(duty_id, nurse_id) DO UPDATE SET
+        clinical_review_status = excluded.clinical_review_status,
+        clinical_reviewer_remarks = excluded.clinical_reviewer_remarks,
+        clinical_reviewed_by = excluded.clinical_reviewed_by,
+        clinical_reviewed_at = datetime('now'),
+        updated_by = excluded.updated_by,
+        updated_at = datetime('now')`
+    ).run(dutyId, nurseId, decision, remarks, req.user!.id, req.user!.id);
+
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      nurseId,
+      'DUTY_CANDIDATE_CLINICAL_REVIEW',
+      `${duty.duty_code} — Clinical decision "${decision}": ${remarks}`,
+      { dutyId, dutyCode: duty.duty_code, decision }
+    );
+
+    return db
+      .prepare('SELECT * FROM duty_candidate_decisions WHERE duty_id = ? AND nurse_id = ?')
+      .get(dutyId, nurseId);
+  });
+
+  res.json({ ok: true, clinicalReview: saved });
 });
 
 export const sendDutyOffer = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -1222,10 +1625,16 @@ export const sendDutyOffer = asyncHandler(async (req: AuthenticatedRequest, res:
     throw new AppError(400, 'Only Approved nurses can receive care duty offers.', 'NURSE_NOT_APPROVED');
   }
 
-  const offerId = runInTransaction(() => {
+  const isDraft = data.mode === 'draft';
+  const nextOfferStatus = isDraft ? 'Draft' : 'Sent';
+  const defaultConditions =
+    data.offerConditions ||
+    `Care Role: ${duty.title} (${duty.care_mode || duty.shift_type}, ${duty.locality}, ${duty.city}). Duration: ${duty.duration_days} day(s) starting ${duty.start_date}. Final confirmation requires family agreement and Maruti Dreamkits Admin sign-off.`;
+
+  const result = runInTransaction(() => {
     const existing = db
-      .prepare('SELECT id, status FROM duty_offers WHERE duty_id = ? AND nurse_id = ?')
-      .get(dutyId, data.nurseId) as { id: number; status: string } | undefined;
+      .prepare('SELECT id, status, offer_status FROM duty_offers WHERE duty_id = ? AND nurse_id = ?')
+      .get(dutyId, data.nurseId) as { id: number; status: string; offer_status: string } | undefined;
 
     const compPart =
       Number(duty.show_compensation ?? 1) === 1
@@ -1233,66 +1642,255 @@ export const sendDutyOffer = asyncHandler(async (req: AuthenticatedRequest, res:
         : '';
 
     if (existing) {
-      assertApplicationTransition(existing.status, 'Duty Offer Received', req.user!.role);
+      const targetAppStatus = isDraft
+        ? ['Submitted', 'Under Admin Review', 'Under Review'].includes(existing.status)
+          ? 'Shortlisted'
+          : existing.status
+        : 'Duty Offer Received';
+
+      if (!isDraft) {
+        assertApplicationTransition(existing.status, 'Duty Offer Received', req.user!.role);
+      }
+
       db.prepare(
         `UPDATE duty_offers SET
-          status = 'Duty Offer Received', distance_km = ?, ai_match_score = ?, ai_match_reason = ?, admin_note = ?,
+          status = ?,
+          offer_status = ?,
+          offer_conditions = ?,
+          offer_sent_at = CASE WHEN ? = 0 THEN datetime('now') ELSE offer_sent_at END,
+          offer_expires_at = COALESCE(?, offer_expires_at),
+          distance_km = COALESCE(?, distance_km),
+          ai_match_score = COALESCE(?, ai_match_score),
+          ai_match_reason = COALESCE(NULLIF(?, ''), ai_match_reason),
+          admin_note = ?,
           updated_at = datetime('now')
          WHERE id = ?`
-      ).run(data.distanceKm ?? null, data.matchScore ?? 85, data.matchReason, data.adminNote, existing.id);
-
-      addNotification(
-        data.nurseId,
-        `Duty Offer Received: ${duty.duty_code}`,
-        `${duty.title} (${duty.locality}, ${duty.city}${compPart}). Please review and Accept or Decline in My Applications.`,
-        'success',
-        '/nurse/duties'
+      ).run(
+        targetAppStatus,
+        nextOfferStatus,
+        defaultConditions,
+        isDraft ? 1 : 0,
+        data.expiresAt ?? null,
+        data.distanceKm ?? null,
+        data.matchScore ?? 0,
+        data.matchReason,
+        data.adminNote,
+        existing.id
       );
+
+      if (!isDraft) {
+        if (duty.status === 'Open') {
+          db.prepare("UPDATE duties SET status = 'Offered' WHERE id = ?").run(dutyId);
+        }
+        addNotification(
+          data.nurseId,
+          `Formal Duty Offer Sent: ${duty.duty_code}`,
+          `${duty.title} (${duty.locality}, ${duty.city}${compPart}). Please review the duty conditions and Accept or Decline in My Applications.`,
+          'success',
+          '/nurse/duties'
+        );
+      }
+
       addAuditLog(
         req.user!.id,
         req.user!.full_name,
         req.user!.role,
         data.nurseId,
-        'DUTY_OFFER_SENT',
-        `Updated application to Duty Offer Received for ${duty.duty_code} ("${duty.title}")`,
-        { dutyId, offerId: existing.id }
+        isDraft ? 'DUTY_OFFER_DRAFTED' : 'DUTY_OFFER_SENT',
+        `${isDraft ? 'Drafted' : 'Sent'} formal duty offer for ${duty.duty_code} ("${duty.title}")${data.adminNote ? ` — ${data.adminNote}` : ''}`,
+        { dutyId, offerId: existing.id, offerStatus: nextOfferStatus }
       );
-      return existing.id;
+      return { id: existing.id, status: targetAppStatus, offerStatus: nextOfferStatus };
     }
 
+    const appStatus = isDraft ? 'Shortlisted' : 'Duty Offer Received';
     const info = db
       .prepare(
         `INSERT INTO duty_offers (
-          duty_id, nurse_id, source, status, distance_km, ai_match_score, ai_match_reason, admin_note
-        ) VALUES (?, ?, 'admin_offer', 'Duty Offer Received', ?, ?, ?, ?)`
+          duty_id, nurse_id, source, status, offer_status, offer_conditions,
+          offer_sent_at, offer_expires_at,
+          distance_km, ai_match_score, ai_match_reason, admin_note
+        ) VALUES (?, ?, 'admin_offer', ?, ?, ?, CASE WHEN ? = 0 THEN datetime('now') ELSE NULL END, ?, ?, ?, ?, ?)`
       )
-      .run(dutyId, data.nurseId, data.distanceKm ?? null, data.matchScore ?? 85, data.matchReason, data.adminNote);
+      .run(
+        dutyId,
+        data.nurseId,
+        appStatus,
+        nextOfferStatus,
+        defaultConditions,
+        isDraft ? 1 : 0,
+        data.expiresAt ?? null,
+        data.distanceKm ?? null,
+        data.matchScore ?? 0,
+        data.matchReason,
+        data.adminNote
+      );
 
-    if (duty.status === 'Open') {
-      db.prepare("UPDATE duties SET status = 'Offered' WHERE id = ?").run(dutyId);
+    if (!isDraft) {
+      if (duty.status === 'Open') {
+        db.prepare("UPDATE duties SET status = 'Offered' WHERE id = ?").run(dutyId);
+      }
+      addNotification(
+        data.nurseId,
+        `Formal Duty Offer Sent: ${duty.duty_code}`,
+        `${duty.title} — ${duty.locality}, ${duty.city}${compPart} (${duty.shift_type}). Review duty conditions and respond in My Applications.`,
+        'success',
+        '/nurse/duties'
+      );
     }
 
-    addNotification(
-      data.nurseId,
-      `Duty Offer Received: ${duty.duty_code}`,
-      `${duty.title} — ${duty.locality}, ${duty.city}${compPart} (${duty.shift_type}). Review and accept in your Care Marketplace tab.`,
-      'success',
-      '/nurse/duties'
-    );
     addAuditLog(
       req.user!.id,
       req.user!.full_name,
       req.user!.role,
       data.nurseId,
-      'DUTY_OFFER_SENT',
-      `Sent care duty offer ${duty.duty_code} ("${duty.title}", ${duty.locality})`,
-      { dutyId, matchScore: data.matchScore }
+      isDraft ? 'DUTY_OFFER_DRAFTED' : 'DUTY_OFFER_SENT',
+      `${isDraft ? 'Drafted' : 'Sent'} formal duty offer ${duty.duty_code} ("${duty.title}", ${duty.locality})${data.adminNote ? ` — ${data.adminNote}` : ''}`,
+      { dutyId, offerStatus: nextOfferStatus }
     );
 
-    return Number(info.lastInsertRowid);
+    return { id: Number(info.lastInsertRowid), status: appStatus, offerStatus: nextOfferStatus };
   });
 
-  res.status(201).json({ ok: true, id: offerId, status: 'Duty Offer Received' });
+  res.status(201).json({ ok: true, ...result });
+});
+
+export const updateFormalOfferAction = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const offerId = Number(req.params.offerId);
+  if (!Number.isInteger(offerId) || offerId <= 0) {
+    throw new AppError(400, 'Invalid offer ID.', 'INVALID_ID');
+  }
+
+  const { action, reason, offerConditions, expiresAt } = parseOrThrow(formalOfferActionSchema, req.body);
+
+  const offer = db
+    .prepare(
+      'SELECT o.*, d.duty_code, d.title, d.locality, d.city, d.daily_payout, d.show_compensation, d.status as duty_status FROM duty_offers o JOIN duties d ON d.id = o.duty_id WHERE o.id = ?'
+    )
+    .get(offerId) as any;
+  if (!offer) {
+    throw new AppError(404, 'Duty offer not found.', 'NOT_FOUND');
+  }
+  if (offer.status === 'Assignment Confirmed' || offer.offer_status === 'Assignment Confirmed') {
+    throw new AppError(409, 'Confirmed assignments cannot be modified via draft/expiry/cancel offer actions.', 'ALREADY_CONFIRMED');
+  }
+
+  let nextOfferStatus: 'Sent' | 'Expired' | 'Cancelled' = 'Sent';
+  let nextAppStatus = offer.status;
+
+  if (action === 'send') {
+    if (!['Draft', ''].includes(offer.offer_status || '')) {
+      throw new AppError(409, `Only Draft offers can be sent (current offer status: ${offer.offer_status}).`, 'INVALID_OFFER_TRANSITION');
+    }
+    nextOfferStatus = 'Sent';
+    nextAppStatus = 'Duty Offer Received';
+  } else if (action === 'expire') {
+    nextOfferStatus = 'Expired';
+    nextAppStatus = 'Not Selected';
+  } else if (action === 'cancel') {
+    nextOfferStatus = 'Cancelled';
+    nextAppStatus = 'Not Selected';
+  }
+
+  runInTransaction(() => {
+    db.prepare(
+      `UPDATE duty_offers SET
+        status = ?,
+        offer_status = ?,
+        offer_conditions = COALESCE(?, offer_conditions),
+        offer_expires_at = COALESCE(?, offer_expires_at),
+        offer_sent_at = CASE WHEN ? = 'Sent' THEN datetime('now') ELSE offer_sent_at END,
+        admin_note = ?,
+        updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(
+      nextAppStatus,
+      nextOfferStatus,
+      offerConditions ?? null,
+      expiresAt ?? null,
+      nextOfferStatus,
+      reason,
+      offerId
+    );
+
+    if (nextOfferStatus === 'Sent' && offer.duty_status === 'Open') {
+      db.prepare("UPDATE duties SET status = 'Offered' WHERE id = ?").run(offer.duty_id);
+    }
+
+    const compPart =
+      Number(offer.show_compensation ?? 1) === 1
+        ? ` • Approx. ₹${Number(offer.daily_payout || 0).toLocaleString('en-IN')}/day`
+        : '';
+
+    if (nextOfferStatus === 'Sent') {
+      addNotification(
+        offer.nurse_id,
+        `Formal Duty Offer Sent (${offer.duty_code})`,
+        `${offer.title} (${offer.locality}, ${offer.city}${compPart}). Please review duty conditions and respond in My Applications.`,
+        'success',
+        '/nurse/duties'
+      );
+    } else {
+      addNotification(
+        offer.nurse_id,
+        `Duty Offer ${nextOfferStatus} (${offer.duty_code})`,
+        `Your duty offer for "${offer.title}" has been marked ${nextOfferStatus}. Coordinator note: ${reason}`,
+        'warning',
+        '/nurse/duties'
+      );
+    }
+
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      offer.nurse_id,
+      `DUTY_OFFER_${nextOfferStatus.toUpperCase()}`,
+      `${offer.duty_code} — ${reason}`,
+      { offerId, dutyId: offer.duty_id, fromOfferStatus: offer.offer_status, toOfferStatus: nextOfferStatus }
+    );
+  });
+
+  res.json({ ok: true, status: nextAppStatus, offerStatus: nextOfferStatus });
+});
+
+export const recordFamilyAgreement = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const offerId = Number(req.params.offerId);
+  if (!Number.isInteger(offerId) || offerId <= 0) {
+    throw new AppError(400, 'Invalid offer ID.', 'INVALID_ID');
+  }
+
+  const { status, notes } = parseOrThrow(familyAgreementSchema, req.body);
+  const offer = db
+    .prepare('SELECT o.*, d.duty_code, d.title FROM duty_offers o JOIN duties d ON d.id = o.duty_id WHERE o.id = ?')
+    .get(offerId) as any;
+  if (!offer) {
+    throw new AppError(404, 'Duty offer not found.', 'NOT_FOUND');
+  }
+
+  runInTransaction(() => {
+    db.prepare(
+      `UPDATE duty_offers SET
+        family_agreement_status = ?,
+        family_agreement_notes = ?,
+        family_agreement_by = ?,
+        family_agreement_at = datetime('now'),
+        updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(status, notes, req.user!.id, offerId);
+
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      offer.nurse_id,
+      'FAMILY_AGREEMENT_RECORDED',
+      `${offer.duty_code} — Family Agreement marked "${status}": ${notes}`,
+      { offerId, dutyId: offer.duty_id, familyAgreementStatus: status }
+    );
+  });
+
+  res.json({ ok: true, familyAgreementStatus: status, notes });
 });
 
 export const updateDutyOfferStatus = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -1314,12 +1912,25 @@ export const updateDutyOfferStatus = asyncHandler(async (req: AuthenticatedReque
 
   assertApplicationTransition(offer.status, status as ApplicationStatus, req.user!.role);
 
+  const syncedOfferStatus =
+    status === 'Duty Offer Received'
+      ? 'Sent'
+      : status === 'Assignment Confirmed'
+        ? 'Assignment Confirmed'
+        : offer.offer_status || '';
+
   runInTransaction(() => {
-    db.prepare("UPDATE duty_offers SET status = ?, admin_note = ?, updated_at = datetime('now') WHERE id = ?").run(
-      status,
-      reason,
-      offerId
-    );
+    db.prepare(
+      `UPDATE duty_offers SET
+        status = ?,
+        offer_status = ?,
+        offer_sent_at = CASE WHEN ? = 'Sent' AND offer_sent_at IS NULL THEN datetime('now') ELSE offer_sent_at END,
+        confirmed_at = CASE WHEN ? = 'Assignment Confirmed' THEN datetime('now') ELSE confirmed_at END,
+        confirmed_by = CASE WHEN ? = 'Assignment Confirmed' THEN ? ELSE confirmed_by END,
+        admin_note = ?,
+        updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(status, syncedOfferStatus, syncedOfferStatus, status, status, req.user!.id, reason, offerId);
 
     if (status === 'Assignment Confirmed') {
       db.prepare("UPDATE duties SET status = 'Assigned', assigned_nurse_id = ? WHERE id = ?").run(
@@ -1366,7 +1977,7 @@ export const updateDutyOfferStatus = asyncHandler(async (req: AuthenticatedReque
     );
   });
 
-  res.json({ ok: true, status });
+  res.json({ ok: true, status, offerStatus: syncedOfferStatus });
 });
 
 export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -1375,10 +1986,10 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
     throw new AppError(400, 'Invalid offer ID.', 'INVALID_ID');
   }
 
-  const { reason } = parseOrThrow(confirmOfferSchema, req.body);
+  const { reason, familyAgreed, familyAgreementNotes } = parseOrThrow(confirmOfferSchema, req.body);
 
   const offer = db
-    .prepare('SELECT o.*, d.title FROM duty_offers o JOIN duties d ON d.id = o.duty_id WHERE o.id = ?')
+    .prepare('SELECT o.*, d.duty_code, d.title FROM duty_offers o JOIN duties d ON d.id = o.duty_id WHERE o.id = ?')
     .get(offerId) as any;
   if (!offer) {
     throw new AppError(404, 'Offer not found.', 'NOT_FOUND');
@@ -1386,10 +1997,31 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
 
   assertApplicationTransition(offer.status, 'Assignment Confirmed', req.user!.role);
 
+  const hasFamilyAgreement = offer.family_agreement_status === 'Agreed' || familyAgreed === true;
+  if (!hasFamilyAgreement) {
+    throw new AppError(
+      409,
+      'Family agreement must be recorded as "Agreed" before Admin can confirm the final assignment.',
+      'FAMILY_AGREEMENT_REQUIRED'
+    );
+  }
+
   runInTransaction(() => {
     db.prepare(
-      "UPDATE duty_offers SET status = 'Assignment Confirmed', admin_note = ?, updated_at = datetime('now') WHERE id = ?"
-    ).run(reason, offerId);
+      `UPDATE duty_offers SET
+        status = 'Assignment Confirmed',
+        offer_status = 'Assignment Confirmed',
+        family_agreement_status = 'Agreed',
+        family_agreement_notes = CASE WHEN COALESCE(?, '') != '' THEN ? ELSE family_agreement_notes END,
+        family_agreement_by = COALESCE(family_agreement_by, ?),
+        family_agreement_at = COALESCE(family_agreement_at, datetime('now')),
+        confirmed_at = datetime('now'),
+        confirmed_by = ?,
+        admin_note = ?,
+        updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(familyAgreementNotes, familyAgreementNotes, req.user!.id, req.user!.id, reason, offerId);
+
     db.prepare("UPDATE duties SET status = 'Assigned', assigned_nurse_id = ? WHERE id = ?").run(
       offer.nurse_id,
       offer.duty_id
@@ -1398,7 +2030,7 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
     addNotification(
       offer.nurse_id,
       `Assignment Confirmed: ${offer.title}`,
-      `Maruti Dreamkits Admin has confirmed your home-care assignment. Coordinator note: ${reason}`,
+      `Maruti Dreamkits Admin has confirmed your home-care assignment (${offer.duty_code}) following family agreement. Coordinator note: ${reason}`,
       'success',
       '/nurse/duties'
     );
@@ -1409,11 +2041,108 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
       offer.nurse_id,
       'DUTY_ASSIGNMENT_CONFIRMED',
       reason,
-      { dutyId: offer.duty_id, offerId }
+      { dutyId: offer.duty_id, dutyCode: offer.duty_code, offerId, familyAgreementStatus: 'Agreed' }
     );
   });
 
-  res.json({ ok: true, status: 'Assignment Confirmed' });
+  res.json({ ok: true, status: 'Assignment Confirmed', offerStatus: 'Assignment Confirmed', familyAgreementStatus: 'Agreed' });
+});
+
+export const sendAdminMessage = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const data = parseOrThrow(adminMessageSchema, req.body);
+
+  const nurse = db
+    .prepare("SELECT id, full_name FROM users WHERE id = ? AND role = 'nurse'")
+    .get(data.nurse_id) as { id: number; full_name: string } | undefined;
+  if (!nurse) {
+    throw new AppError(404, 'Nurse account not found.', 'NOT_FOUND');
+  }
+
+  if (data.related_duty_id) {
+    const dutyExists = db.prepare('SELECT id FROM duties WHERE id = ?').get(data.related_duty_id);
+    if (!dutyExists) {
+      throw new AppError(404, 'Related care opportunity not found.', 'NOT_FOUND');
+    }
+  }
+
+  const created = runInTransaction(() => {
+    const info = db
+      .prepare(
+        `INSERT INTO admin_messages (
+          nurse_id, sender_id, sender_name, sender_role, category, subject, body, related_duty_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        data.nurse_id,
+        req.user!.id,
+        req.user!.full_name,
+        req.user!.role,
+        data.category,
+        data.subject,
+        data.body,
+        data.related_duty_id ?? null
+      );
+
+    addNotification(
+      data.nurse_id,
+      `[${data.category}] ${data.subject}`,
+      data.body.slice(0, 260),
+      data.category === 'Profile Corrections' || data.category === 'Additional Documents' ? 'warning' : 'info',
+      '/nurse/notifications'
+    );
+    addAuditLog(
+      req.user!.id,
+      req.user!.full_name,
+      req.user!.role,
+      data.nurse_id,
+      'ADMIN_MESSAGE_SENT',
+      `[${data.category}] ${data.subject}`,
+      { messageId: info.lastInsertRowid, category: data.category, relatedDutyId: data.related_duty_id ?? null }
+    );
+
+    return db
+      .prepare(
+        `SELECT m.*, d.duty_code, d.title as duty_title
+         FROM admin_messages m
+         LEFT JOIN duties d ON d.id = m.related_duty_id
+         WHERE m.id = ?`
+      )
+      .get(info.lastInsertRowid);
+  });
+
+  res.status(201).json({ ok: true, message: created });
+});
+
+export const listAdminMessages = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const nurseId = Number(req.query.nurseId || 0);
+  const category = String(req.query.category || '').trim();
+
+  const where: string[] = ['1=1'];
+  const params: unknown[] = [];
+
+  if (Number.isInteger(nurseId) && nurseId > 0) {
+    where.push('m.nurse_id = ?');
+    params.push(nurseId);
+  }
+  if (category && category !== 'All') {
+    where.push('m.category = ?');
+    params.push(category);
+  }
+
+  const messages = db
+    .prepare(
+      `SELECT m.*, u.full_name as nurse_name, u.mobile as nurse_mobile,
+              d.duty_code, d.title as duty_title
+       FROM admin_messages m
+       JOIN users u ON u.id = m.nurse_id
+       LEFT JOIN duties d ON d.id = m.related_duty_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT 60`
+    )
+    .all(...params);
+
+  res.json({ ok: true, messages });
 });
 
 export const listAdminSupportTickets = asyncHandler(async (_req: AuthenticatedRequest, res: Response) => {

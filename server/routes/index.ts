@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  ADMIN_MESSAGE_CATEGORIES,
   APPLICATION_STATUSES,
   ASSESSMENT_CENTRES,
   ASSESSMENT_SLOTS,
@@ -10,8 +11,12 @@ import {
   COMMUNITY_CATEGORIES,
   DOCUMENT_TYPES,
   DUTY_FREQUENCIES,
+  DUTY_RISK_CLASSIFICATIONS,
+  FAMILY_AGREEMENT_STATUSES,
+  FORMAL_OFFER_STATUSES,
   INDIAN_STATES,
   LEGACY_SKILL_LABELS,
+  MATCH_CLASSIFICATIONS,
   POLICE_STATUSES,
   PROFILE_STATUSES,
   SCREENING_QUESTIONS,
@@ -27,7 +32,7 @@ import { getAppliedMigrations } from '../db/migrations';
 import { ROLE_PERMISSIONS, requireAuth } from '../middleware/auth.middleware';
 import { getEnvAdminPasscode, isAdminClaimed } from '../services/auth.service';
 import { getSubscriptionPlans } from '../services/marketplace.service';
-import { getPlatformSettings } from '../services/settings.service';
+import { getMatchingWeights, getPlatformSettings } from '../services/settings.service';
 import { adminRouter } from './admin.routes';
 import { authRouter } from './auth.routes';
 import { communityRouter } from './community.routes';
@@ -52,6 +57,7 @@ apiRouter.get('/meta', (_req, res) => {
   const previewMode = process.env.NODE_ENV !== 'production';
   const settings = getPlatformSettings();
   const subscriptionPlans = getSubscriptionPlans();
+  const matchingWeights = getMatchingWeights();
   res.json({
     ok: true,
     adminClaimed: isAdminClaimed() || envAdminConfigured,
@@ -65,13 +71,21 @@ apiRouter.get('/meta', (_req, res) => {
     roles: USER_ROLES,
     rolePermissions: ROLE_PERMISSIONS,
     platformSettings: settings,
+    matchingWeights,
     subscriptionPlans,
     careModes: CARE_MODES,
     dutyFrequencies: DUTY_FREQUENCIES,
+    dutyRiskClassifications: DUTY_RISK_CLASSIFICATIONS,
+    matchClassifications: MATCH_CLASSIFICATIONS,
+    formalOfferStatuses: FORMAL_OFFER_STATUSES,
+    familyAgreementStatuses: FAMILY_AGREEMENT_STATUSES,
+    adminMessageCategories: ADMIN_MESSAGE_CATEGORIES,
     statuses: {
       profile: PROFILE_STATUSES,
       verification: VERIFICATION_STATUSES,
       application: APPLICATION_STATUSES,
+      formalOffer: FORMAL_OFFER_STATUSES,
+      familyAgreement: FAMILY_AGREEMENT_STATUSES,
       police: POLICE_STATUSES,
       badge: BADGE_STATUSES,
       skillAssessment: SKILL_ASSESSMENT_STATUSES,

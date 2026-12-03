@@ -42,6 +42,19 @@ export interface PortalMeta {
   businessTimezone?: string;
   careModes?: string[];
   dutyFrequencies?: string[];
+  dutyRiskClassifications?: string[];
+  matchClassifications?: string[];
+  formalOfferStatuses?: string[];
+  familyAgreementStatuses?: string[];
+  adminMessageCategories?: string[];
+  matchingWeights?: {
+    experience: number;
+    skill_evidence: number;
+    qualifications: number;
+    location: number;
+    availability: number;
+    performance: number;
+  };
   subscriptionPlans?: {
     code: 'free' | 'pro';
     name: string;
@@ -65,6 +78,8 @@ export interface PortalMeta {
     profile: string[];
     verification: string[];
     application: string[];
+    formalOffer?: string[];
+    familyAgreement?: string[];
     police: string[];
     badge?: string[];
     skillAssessment?: string[];

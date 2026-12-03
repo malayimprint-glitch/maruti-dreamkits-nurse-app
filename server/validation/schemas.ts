@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import {
+  ADMIN_MESSAGE_CATEGORIES,
   APPLICATION_STATUSES,
   BADGE_STATUSES,
   CLINICAL_RECOMMENDATIONS,
   COMMUNITY_CATEGORIES,
   DOCUMENT_TYPES,
+  DUTY_RISK_CLASSIFICATIONS,
+  DUTY_STATUSES,
+  FAMILY_AGREEMENT_STATUSES,
   POLICE_STATUSES,
   PROFILE_STATUSES,
   SCREENING_REVIEW_STATUSES,
@@ -212,6 +216,7 @@ export const createDutySchema = z.object({
   care_type: z.string().trim().max(80).optional().default('General & Elderly Home Care'),
   care_mode: z.string().trim().max(80).optional().default('12-Hour Duty'),
   duty_frequency: z.string().trim().max(100).optional().default('Continuous 12-Hour Shift'),
+  risk_classification: z.enum(DUTY_RISK_CLASSIFICATIONS).optional().default('Basic Assistance'),
   locality: z.string().trim().min(2, 'General locality is required.').max(120),
   city: z.string().trim().min(2, 'City is required.').max(100),
   lat: z.coerce.number().min(-90).max(90).nullable().optional(),
@@ -221,18 +226,62 @@ export const createDutySchema = z.object({
   duration_days: z.coerce.number().int().min(1).max(730).optional().default(7),
   daily_payout: z.coerce.number().int().min(200).max(50000).optional().default(1300),
   show_compensation: z.boolean().optional().default(true),
+  status: z.enum(DUTY_STATUSES).optional().default('Open'),
   min_qualification: z.string().trim().max(80).optional().default('Any'),
   min_experience_years: z.coerce.number().min(0).max(30).optional().default(0),
   required_skills: z.array(z.string()).optional().default([]),
+  require_skill_evidence: z.boolean().optional().default(false),
+  require_competency_assessment: z.boolean().optional().default(false),
   require_verified_badge: z.boolean().optional().default(false),
   require_police_verified: z.boolean().optional().default(false),
   require_council_registration: z.boolean().optional().default(false),
   care_notes: z.string().trim().max(2000).optional().default(''),
+  special_instructions: z.string().trim().max(2000).optional().default(''),
   // Admin-only protected family/patient fields (never exposed to nurses)
   family_contact_name: z.string().trim().max(160).optional().default(''),
   family_phone: z.string().trim().max(30).optional().default(''),
   exact_address: z.string().trim().max(400).optional().default(''),
   patient_private_notes: z.string().trim().max(2000).optional().default(''),
+});
+
+export const dutyRiskUpdateSchema = z.object({
+  risk_classification: z.enum(DUTY_RISK_CLASSIFICATIONS),
+  min_qualification: z.string().trim().max(80).optional(),
+  min_experience_years: z.coerce.number().min(0).max(30).optional(),
+  require_skill_evidence: z.boolean().optional(),
+  require_competency_assessment: z.boolean().optional(),
+  require_verified_badge: z.boolean().optional(),
+  require_police_verified: z.boolean().optional(),
+  require_council_registration: z.boolean().optional(),
+  clinical_review_status: z
+    .enum(['Not Required', 'Pending Clinical Review', 'Clinically Cleared', 'Clinical Changes Requested'])
+    .optional(),
+  clinical_review_notes: z.string().trim().min(4, 'Please enter a brief clinical/risk review note (4+ chars).').max(1200),
+});
+
+export const matchingWeightsSchema = z
+  .object({
+    experience: z.coerce.number().int().min(0).max(100),
+    skill_evidence: z.coerce.number().int().min(0).max(100),
+    qualifications: z.coerce.number().int().min(0).max(100),
+    location: z.coerce.number().int().min(0).max(100),
+    availability: z.coerce.number().int().min(0).max(100),
+    performance: z.coerce.number().int().min(0).max(100),
+  })
+  .refine(
+    (w) => w.experience + w.skill_evidence + w.qualifications + w.location + w.availability + w.performance === 100,
+    'Matching weights must sum to exactly 100%.'
+  );
+
+export const candidateActionSchema = z.object({
+  action: z.enum(['shortlist', 'exclude', 'request_evidence', 'refer_clinical_review', 'add_remark']),
+  reason: z.string().trim().min(4, 'Please enter a written reason / remark (at least 4 characters).').max(1200),
+  isOverride: z.boolean().optional().default(false),
+});
+
+export const clinicalDutyReviewSchema = z.object({
+  decision: z.enum(['Recommend Approval', 'Further Assessment Needed', 'Pending Clinical Review', 'Not Cleared']),
+  remarks: z.string().trim().min(5, 'Clinical review justification (at least 5 characters) is mandatory.').max(1500),
 });
 
 export const applyOpportunitySchema = z.object({
@@ -263,10 +312,25 @@ export const assignNurseSubscriptionSchema = z.object({
 
 export const sendOfferSchema = z.object({
   nurseId: z.coerce.number().int().positive('Valid nurseId is required.'),
+  mode: z.enum(['draft', 'send']).optional().default('send'),
   distanceKm: z.coerce.number().nullable().optional(),
   matchScore: z.coerce.number().min(0).max(100).nullable().optional(),
   matchReason: z.string().trim().max(1000).optional().default(''),
+  offerConditions: z.string().trim().max(2000).optional().default(''),
+  expiresAt: z.string().trim().max(30).nullable().optional(),
   adminNote: z.string().trim().max(1000).optional().default(''),
+});
+
+export const formalOfferActionSchema = z.object({
+  action: z.enum(['send', 'expire', 'cancel']),
+  reason: z.string().trim().min(4, 'Please enter a brief audit reason (4+ characters).').max(1000),
+  offerConditions: z.string().trim().max(2000).optional(),
+  expiresAt: z.string().trim().max(30).nullable().optional(),
+});
+
+export const familyAgreementSchema = z.object({
+  status: z.enum(FAMILY_AGREEMENT_STATUSES),
+  notes: z.string().trim().min(4, 'Please record family agreement details/remarks (4+ characters).').max(1200),
 });
 
 export const updateApplicationStatusSchema = z.object({
@@ -276,6 +340,24 @@ export const updateApplicationStatusSchema = z.object({
 
 export const confirmOfferSchema = z.object({
   reason: z.string().trim().min(4, 'Please add a short confirmation note for the assignment audit log.').max(1000),
+  familyAgreed: z.boolean().optional(),
+  familyAgreementNotes: z.string().trim().max(1200).optional().default(''),
+});
+
+export const adminScheduleAssessmentSchema = z.object({
+  slot_date: z.string().trim().min(8, 'Assessment date is required.').max(20),
+  slot_time: z.string().trim().min(3, 'Assessment time slot is required.').max(60),
+  assessment_centre: z.string().trim().min(3, 'Assessment centre is required.').max(160),
+  assessment_mode: z.string().trim().max(80).optional().default('In-Person Centre Visit'),
+  reason: z.string().trim().min(4, 'Please enter a scheduling note (4+ characters).').max(600),
+});
+
+export const adminMessageSchema = z.object({
+  nurse_id: z.coerce.number().int().positive('Valid nurse ID is required.'),
+  category: z.enum(ADMIN_MESSAGE_CATEGORIES),
+  subject: z.string().trim().min(4, 'Message subject must be at least 4 characters.').max(180),
+  body: z.string().trim().min(8, 'Message body must be at least 8 characters.').max(3000),
+  related_duty_id: z.coerce.number().int().positive().nullable().optional(),
 });
 
 export const supportReplySchema = z.object({

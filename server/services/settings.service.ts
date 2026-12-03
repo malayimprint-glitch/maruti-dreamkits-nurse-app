@@ -1,10 +1,54 @@
-import { LEGACY_SKILL_LABELS, SKILL_CATALOG } from '../config/constants';
+import { DEFAULT_MATCHING_WEIGHTS, LEGACY_SKILL_LABELS, SKILL_CATALOG } from '../config/constants';
 import { db } from '../db/connection';
-import { formatDocRow } from '../utils/helpers';
+import { formatDocRow, safeJsonParse } from '../utils/helpers';
 
 export interface PlatformSettings {
   verified_badge_fee_inr: number;
   verified_badge_validity_days: number;
+}
+
+export interface MatchingWeights {
+  experience: number;
+  skill_evidence: number;
+  qualifications: number;
+  location: number;
+  availability: number;
+  performance: number;
+}
+
+export function getMatchingWeights(): MatchingWeights {
+  const row = db
+    .prepare("SELECT value FROM platform_settings WHERE key = 'matching_weights_json'")
+    .get() as { value: string } | undefined;
+  const parsed = safeJsonParse<Partial<MatchingWeights>>(row?.value, {});
+  return {
+    experience: Number.isFinite(Number(parsed.experience)) ? Number(parsed.experience) : DEFAULT_MATCHING_WEIGHTS.experience,
+    skill_evidence: Number.isFinite(Number(parsed.skill_evidence))
+      ? Number(parsed.skill_evidence)
+      : DEFAULT_MATCHING_WEIGHTS.skill_evidence,
+    qualifications: Number.isFinite(Number(parsed.qualifications))
+      ? Number(parsed.qualifications)
+      : DEFAULT_MATCHING_WEIGHTS.qualifications,
+    location: Number.isFinite(Number(parsed.location)) ? Number(parsed.location) : DEFAULT_MATCHING_WEIGHTS.location,
+    availability: Number.isFinite(Number(parsed.availability))
+      ? Number(parsed.availability)
+      : DEFAULT_MATCHING_WEIGHTS.availability,
+    performance: Number.isFinite(Number(parsed.performance))
+      ? Number(parsed.performance)
+      : DEFAULT_MATCHING_WEIGHTS.performance,
+  };
+}
+
+export function saveMatchingWeights(weights: MatchingWeights, actorId: number): MatchingWeights {
+  db.prepare(`
+    INSERT INTO platform_settings (key, value, updated_by, updated_at)
+    VALUES ('matching_weights_json', ?, ?, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET
+      value = excluded.value,
+      updated_by = excluded.updated_by,
+      updated_at = datetime('now')
+  `).run(JSON.stringify(weights), actorId);
+  return getMatchingWeights();
 }
 
 export function getPlatformSettings(): PlatformSettings {

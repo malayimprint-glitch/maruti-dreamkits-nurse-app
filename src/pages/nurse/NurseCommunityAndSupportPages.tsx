@@ -260,13 +260,21 @@ export function NurseCommunityPage() {
 
 export function NurseNotificationsPage() {
   const [items, setItems] = useState<any[]>([]);
+  const [adminMessages, setAdminMessages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await apiRequest('/api/notifications');
-    setItems(res.notifications || []);
-    setLoading(false);
+    try {
+      const [notifRes, msgRes] = await Promise.all([
+        apiRequest('/api/notifications'),
+        apiRequest('/api/nurse/messages'),
+      ]);
+      setItems(notifRes.notifications || []);
+      setAdminMessages(msgRes.messages || []);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -278,23 +286,97 @@ export function NurseNotificationsPage() {
     setItems((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
   };
 
+  const markMessageRead = async (messageId: number) => {
+    await apiRequest(`/api/nurse/messages/${messageId}/read`, { method: 'POST' });
+    setAdminMessages((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, is_read: 1, read_at: new Date().toISOString() } : m))
+    );
+  };
+
   return (
     <WorkspaceShell>
       <div className="space-y-6">
         <SectionHeader
-          title="Notifications"
-          subtitle="Updates on your application status, document reviews, ₹500 assessment slots, and care duty offers."
+          title="Notifications & Admin Messages"
+          subtitle="Structured messages from Maruti Dreamkits Admin alongside updates on your profile, verification, assessments, and formal duty offers."
           action={
             <button
               type="button"
               onClick={() => void markAllRead()}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
             >
-              <CheckCheck className="h-4 w-4 text-[#145DA0]" /> Mark all read
+              <CheckCheck className="h-4 w-4 text-[#145DA0]" /> Mark all alerts read
             </button>
           }
         />
 
+        {/* Structured Messages from Maruti Dreamkits Admin */}
+        <SurfaceCard className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#172B4D]">
+                Structured Messages from Maruti Dreamkits Admin ({adminMessages.length})
+              </h2>
+              <p className="text-xs text-[#4A5D75]">
+                Official requests for additional documents, profile corrections, verification updates, assessments, or duty offers.
+              </p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="flex h-24 items-center justify-center gap-2 text-xs text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-[#145DA0]" /> Loading messages...
+            </div>
+          ) : adminMessages.length === 0 ? (
+            <p className="mt-4 rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+              No direct messages from Maruti Dreamkits Admin yet.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {adminMessages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`rounded-lg border p-3.5 text-xs ${
+                    m.is_read ? 'border-slate-200 bg-white' : 'border-[#145DA0]/30 bg-[#F0F7FC]/70'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={m.category} />
+                      <span className="font-bold text-[#172B4D]">{m.subject}</span>
+                      {m.duty_code && (
+                        <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1BA39C]">
+                          {m.duty_code}
+                          {m.duty_locality ? ` • ${m.duty_locality}` : ''}
+                        </span>
+                      )}
+                      {!m.is_read && (
+                        <span className="rounded bg-[#145DA0] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          UNREAD
+                        </span>
+                      )}
+                    </div>
+                    {!m.is_read && (
+                      <button
+                        type="button"
+                        onClick={() => void markMessageRead(m.id)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-[#145DA0] bg-white px-2.5 text-[11px] font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
+                      >
+                        <CheckCheck className="h-3 w-3" /> Mark Read
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap leading-relaxed text-[#4A5D75]">{m.body}</p>
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    From {m.sender_name || 'Maruti Dreamkits Admin'} • {new Date(m.created_at).toLocaleString()}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </SurfaceCard>
+
+        {/* Portal Activity Alerts */}
         {loading ? (
           <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading notifications...

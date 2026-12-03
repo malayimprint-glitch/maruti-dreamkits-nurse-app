@@ -80,7 +80,7 @@ function AppRoutes() {
       <Route path="/admin/dashboard">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminDashboardPage} />}</Route>
       <Route path="/admin/applications">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationsPage} />}</Route>
       <Route path="/admin/applications/:userId">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationDetailPage} />}</Route>
-      <Route path="/admin/duties">{() => <ProtectedRoute roles={['admin']} component={AdminDutiesPage} />}</Route>
+      <Route path="/admin/duties">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminDutiesPage} />}</Route>
       <Route path="/admin/community">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={NurseCommunityPage} />}</Route>
 
       <Route component={NotFound} />

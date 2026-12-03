@@ -10,8 +10,10 @@ import {
   Eye,
   History,
   Loader2,
+  Mail,
   RotateCcw,
   Save,
+  Send,
   ShieldCheck,
   Sparkles,
   XCircle,
@@ -27,7 +29,7 @@ import {
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
-type DetailTab = 'profile' | 'documents' | 'police' | 'ai' | 'badge' | 'duties' | 'audit';
+type DetailTab = 'profile' | 'documents' | 'police' | 'ai' | 'badge' | 'duties' | 'audit' | 'messages';
 
 const SERVICE_OPTIONS = [
   'Vital Signs Monitoring',
@@ -116,6 +118,30 @@ export function AdminApplicationDetailPage() {
   });
   const [subBusy, setSubBusy] = useState(false);
 
+  // Admin verification status override
+  const [verifStatusDraft, setVerifStatusDraft] = useState('Pending');
+  const [verifReasonDraft, setVerifReasonDraft] = useState('');
+  const [verifBusy, setVerifBusy] = useState(false);
+
+  // Admin schedule practical assessment
+  const [scheduleForm, setScheduleForm] = useState({
+    slot_date: '',
+    slot_time: '10:00 AM – 11:30 AM',
+    assessment_centre: 'Maruti Dreamkits Clinical Hub — Pune (Kothrud)',
+    assessment_mode: 'In-Person Centre Visit',
+    reason: '',
+  });
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+
+  // Structured Admin-to-Nurse messaging
+  const [msgForm, setMsgForm] = useState({
+    category: 'Verification',
+    subject: '',
+    body: '',
+    related_duty_id: '',
+  });
+  const [msgBusy, setMsgBusy] = useState(false);
+
   const load = useCallback(async () => {
     if (!userId) return;
     setLoading(true);
@@ -129,6 +155,7 @@ export function AdminApplicationDetailPage() {
             : 'Recommend Approval'
         );
         setClinicalRecNotes(res.profile.clinical_recommendation_notes || '');
+        setVerifStatusDraft(res.profile.verification_status || 'Pending');
       }
       if (res.nurseSkills) {
         const nextDrafts: Record<string, { assessment_status: string; reviewer_remarks: string }> = {};
@@ -156,6 +183,13 @@ export function AdminApplicationDetailPage() {
         });
       }
       if (res.badge) {
+        setScheduleForm((prev) => ({
+          ...prev,
+          slot_date: res.badge.slot_date || prev.slot_date || new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+          slot_time: res.badge.slot_time || prev.slot_time,
+          assessment_centre: res.badge.assessment_centre || prev.assessment_centre,
+          assessment_mode: res.badge.assessment_mode || prev.assessment_mode,
+        }));
         setAssessForm({
           assessment_status:
             res.badge.assessment_status === 'Slot Booked'
@@ -430,6 +464,73 @@ export function AdminApplicationDetailPage() {
     }));
   };
 
+  const handleUpdateVerificationStatus = async (e: FormEvent) => {
+    e.preventDefault();
+    if (verifReasonDraft.trim().length < 4) {
+      setNotice({ tone: 'error', text: 'Please enter a reason (4+ characters) for updating verification status.' });
+      return;
+    }
+    setVerifBusy(true);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/admin/applications/${userId}/verification-status`, {
+        method: 'POST',
+        body: { verification_status: verifStatusDraft, reason: verifReasonDraft.trim() },
+      });
+      setVerifReasonDraft('');
+      setNotice({ tone: 'success', text: `Verification status updated to "${verifStatusDraft}".` });
+      await load();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to update verification status.' });
+    } finally {
+      setVerifBusy(false);
+    }
+  };
+
+  const handleScheduleAssessmentByAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    setScheduleBusy(true);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/admin/badge/${userId}/schedule`, {
+        method: 'POST',
+        body: scheduleForm,
+      });
+      setScheduleForm((prev) => ({ ...prev, reason: '' }));
+      setNotice({ tone: 'success', text: 'Clinical assessment scheduled and nurse notified.' });
+      await load();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to schedule assessment.' });
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
+  const handleSendStructuredMessage = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsgBusy(true);
+    setNotice(null);
+    try {
+      await apiRequest('/api/admin/messages', {
+        method: 'POST',
+        body: {
+          nurse_id: userId,
+          category: msgForm.category,
+          subject: msgForm.subject.trim(),
+          body: msgForm.body.trim(),
+          related_duty_id: msgForm.related_duty_id ? Number(msgForm.related_duty_id) : null,
+        },
+      });
+      setMsgForm({ category: msgForm.category, subject: '', body: '', related_duty_id: '' });
+      setNotice({ tone: 'success', text: 'Structured message sent to nurse and recorded in audit trail.' });
+      await load();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Failed to send message.' });
+    } finally {
+      setMsgBusy(false);
+    }
+  };
+
   if (loading || !data) {
     return (
       <WorkspaceShell>
@@ -440,7 +541,20 @@ export function AdminApplicationDetailPage() {
     );
   }
 
-  const { user, profile, nurseSkills = [], references, documents, police, screening, badge, duties, auditLogs } = data;
+  const {
+    user,
+    profile,
+    nurseSkills = [],
+    references,
+    documents,
+    police,
+    screening,
+    badge,
+    duties,
+    auditLogs,
+    assessmentHistory = [],
+    messages = [],
+  } = data;
   const feeAmount = badge?.fee_amount ?? data.platformSettings?.verified_badge_fee_inr ?? 500;
   const validityDays = badge?.validity_days ?? data.platformSettings?.verified_badge_validity_days ?? 365;
 
@@ -448,10 +562,11 @@ export function AdminApplicationDetailPage() {
     { id: 'profile', label: `1. Profile & Skills (${nurseSkills.length})` },
     { id: 'documents', label: `2. Documents (${documents.length})` },
     { id: 'police', label: '3. Police Check' },
-    { id: 'ai', label: '4. Safety Screening Review' },
+    { id: 'ai', label: '4. Safety Screening' },
     { id: 'badge', label: `5. ₹${feeAmount} Badge & Assessment` },
     { id: 'duties', label: `6. Duties (${duties.length})` },
-    { id: 'audit', label: `7. Audit History (${auditLogs.length})` },
+    { id: 'audit', label: `7. Audit (${auditLogs.length})` },
+    { id: 'messages', label: `8. Messages (${messages.length})` },
   ];
 
   return (
@@ -654,6 +769,51 @@ export function AdminApplicationDetailPage() {
                 </div>
               </SurfaceCard>
             </div>
+
+            {isAdmin && (
+              <SurfaceCard className="p-4">
+                <form
+                  onSubmit={(e) => void handleUpdateVerificationStatus(e)}
+                  className="flex flex-col gap-3 sm:flex-row sm:items-end"
+                >
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
+                      Verification Status Override (Admin)
+                    </label>
+                    <select
+                      value={verifStatusDraft}
+                      onChange={(e) => setVerifStatusDraft(e.target.value)}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold"
+                    >
+                      <option value="Not Started">Not Started</option>
+                      <option value="Pending">Pending</option>
+                      <option value="In Progress">In Progress</option>
+                      <option value="Verified">Verified</option>
+                      <option value="Issue Found">Issue Found</option>
+                      <option value="Expired">Expired</option>
+                    </select>
+                  </div>
+                  <div className="flex-1">
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Audit Reason *</label>
+                    <input
+                      type="text"
+                      value={verifReasonDraft}
+                      onChange={(e) => setVerifReasonDraft(e.target.value)}
+                      placeholder="Explain why verification status is being updated..."
+                      className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={verifBusy}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                  >
+                    {verifBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                    Update Verification Status
+                  </button>
+                </form>
+              </SurfaceCard>
+            )}
 
             {/* Structured Per-Skill Clinical Competency Review */}
             <SurfaceCard className="p-5 space-y-3">
@@ -1321,16 +1481,121 @@ export function AdminApplicationDetailPage() {
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={assessBusy}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700"
-                >
-                  {assessBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Save Staff Assessment & Badge Status
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={assessBusy}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700"
+                  >
+                    {assessBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Save Staff Assessment & Badge Status
+                  </button>
+                  {isAdmin && badge?.badge_status === 'Verified' && (
+                    <button
+                      type="button"
+                      disabled={assessBusy}
+                      onClick={() =>
+                        setAssessForm((prev) => ({
+                          ...prev,
+                          badge_status: 'Suspended',
+                          assessor_notes: prev.assessor_notes || 'Verified Badge suspended pending compliance audit.',
+                        }))
+                      }
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 text-xs font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      Prepare Badge Suspension
+                    </button>
+                  )}
+                </div>
               </form>
             )}
+
+            {/* Admin Assessment Scheduling Control */}
+            {isAdmin && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <h3 className="text-sm font-bold text-[#172B4D]">Schedule / Reschedule Practical Assessment (Admin)</h3>
+                <form onSubmit={(e) => void handleScheduleAssessmentByAdmin(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Date *</label>
+                    <input
+                      type="date"
+                      required
+                      value={scheduleForm.slot_date}
+                      onChange={(e) => setScheduleForm({ ...scheduleForm, slot_date: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Time Slot *</label>
+                    <input
+                      type="text"
+                      required
+                      value={scheduleForm.slot_time}
+                      onChange={(e) => setScheduleForm({ ...scheduleForm, slot_time: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Assessment Centre *</label>
+                    <input
+                      type="text"
+                      required
+                      value={scheduleForm.assessment_centre}
+                      onChange={(e) => setScheduleForm({ ...scheduleForm, assessment_centre: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Scheduling Audit Note *</label>
+                    <input
+                      type="text"
+                      required
+                      value={scheduleForm.reason}
+                      onChange={(e) => setScheduleForm({ ...scheduleForm, reason: e.target.value })}
+                      placeholder="e.g., Scheduled practical tracheostomy & vitals competency assessment..."
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="submit"
+                      disabled={scheduleBusy}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#145DA0] px-3 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                    >
+                      {scheduleBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                      Schedule Slot
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* Assessment History Timeline */}
+            <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+              <h3 className="text-sm font-bold text-[#172B4D]">
+                Assessment & Clinical Review History ({assessmentHistory.length})
+              </h3>
+              {assessmentHistory.length === 0 ? (
+                <p className="text-xs text-slate-500">No assessment or clinical review events recorded yet.</p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {assessmentHistory.map((ev: any) => (
+                    <div key={ev.id} className="py-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#172B4D]">{ev.action}</span>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {new Date(ev.created_at).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[#4A5D75]">{ev.reason}</p>
+                      <p className="text-[11px] text-slate-400">
+                        By: {ev.actor_name} ({ev.actor_role})
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </SurfaceCard>
         )}
 
@@ -1452,6 +1717,124 @@ export function AdminApplicationDetailPage() {
               ))}
             </div>
           </SurfaceCard>
+        )}
+
+        {/* TAB 8: STRUCTURED ADMIN-TO-NURSE COMMUNICATION */}
+        {tab === 'messages' && (
+          <div className="space-y-4">
+            {isAdmin ? (
+              <SurfaceCard className="p-5 space-y-4">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-bold text-[#172B4D]">
+                    <Mail className="h-4 w-4 text-[#145DA0]" /> Send Structured Platform Message to {user.full_name}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#4A5D75]">
+                    All messages are categorized, delivered directly inside the nurse’s Alerts portal, and logged in the audit trail. Never include private family contact details.
+                  </p>
+                </div>
+                <form onSubmit={(e) => void handleSendStructuredMessage(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Category *</label>
+                    <select
+                      value={msgForm.category}
+                      onChange={(e) => setMsgForm({ ...msgForm, category: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold"
+                    >
+                      <option value="Additional Documents">Additional Documents</option>
+                      <option value="Profile Corrections">Profile Corrections</option>
+                      <option value="Verification">Verification</option>
+                      <option value="Assessment">Assessment</option>
+                      <option value="Application Status">Application Status</option>
+                      <option value="Duty Offers">Duty Offers</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Related Duty (Optional)</label>
+                    <select
+                      value={msgForm.related_duty_id}
+                      onChange={(e) => setMsgForm({ ...msgForm, related_duty_id: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                    >
+                      <option value="">None (General)</option>
+                      {duties.map((d: any) => (
+                        <option key={d.duty_id} value={d.duty_id}>
+                          {d.duty_code} — {d.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Subject *</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={4}
+                      value={msgForm.subject}
+                      onChange={(e) => setMsgForm({ ...msgForm, subject: e.target.value })}
+                      placeholder="e.g., Please upload clear photo of Nursing Council Registration Certificate"
+                      className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Message Body *</label>
+                    <textarea
+                      rows={3}
+                      required
+                      minLength={8}
+                      value={msgForm.body}
+                      onChange={(e) => setMsgForm({ ...msgForm, body: e.target.value })}
+                      placeholder="Provide clear instructions for the nurse (do not include patient/family personal contact information)..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={msgBusy}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                    >
+                      {msgBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      Send Structured Message
+                    </button>
+                  </div>
+                </form>
+              </SurfaceCard>
+            ) : (
+              <InlineNotice tone="info">
+                Sending structured messages to nurses is restricted to Admin operators. Message history is shown below for clinical context.
+              </InlineNotice>
+            )}
+
+            <SurfaceCard className="p-5">
+              <h3 className="text-sm font-bold text-[#172B4D]">Structured Message History ({messages.length})</h3>
+              {messages.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-500">No structured messages sent to this nurse yet.</p>
+              ) : (
+                <div className="mt-3 divide-y divide-slate-100">
+                  {messages.map((m: any) => (
+                    <div key={m.id} className="py-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <StatusBadge status={m.category} />
+                          <span className="font-bold text-[#172B4D]">{m.subject}</span>
+                          {m.duty_code && (
+                            <span className="font-mono text-[11px] text-[#145DA0]">{m.duty_code}</span>
+                          )}
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {new Date(m.created_at).toLocaleString()} • {m.is_read ? 'Read by Nurse' : 'Unread'}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[#4A5D75] whitespace-pre-line">{m.body}</p>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        Sent by {m.sender_name} ({m.sender_role})
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </SurfaceCard>
+          </div>
         )}
       </div>
 

@@ -26,6 +26,15 @@ export function AdminDashboardPage() {
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [badgeSettings, setBadgeSettings] = useState({ verified_badge_fee_inr: 500, verified_badge_validity_days: 365 });
   const [savingSettings, setSavingSettings] = useState(false);
+  const [matchingWeights, setMatchingWeights] = useState({
+    experience: 35,
+    skill_evidence: 25,
+    qualifications: 15,
+    location: 10,
+    availability: 10,
+    performance: 5,
+  });
+  const [savingWeights, setSavingWeights] = useState(false);
   const [subscriptionPlans, setSubscriptionPlans] = useState<any[]>([]);
   const [savingPlanCode, setSavingPlanCode] = useState<string | null>(null);
   const [rules, setRules] = useState<any[]>([]);
@@ -34,16 +43,36 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Dynamic dashboard date/search/role filters
+  const [dateRange, setDateRange] = useState<'all' | '7d' | '30d' | '90d' | 'custom'>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditRole, setAuditRole] = useState('all');
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const qs = new URLSearchParams();
+      if (dateRange !== 'all' && dateRange !== 'custom') qs.set('dateRange', dateRange);
+      if (dateRange === 'custom') {
+        if (fromDate) qs.set('fromDate', fromDate);
+        if (toDate) qs.set('toDate', toDate);
+      }
+      if (auditSearch.trim()) qs.set('q', auditSearch.trim());
+      if (auditRole !== 'all') qs.set('auditRole', auditRole);
+      const metricsUrl = qs.toString() ? `/api/admin/metrics?${qs.toString()}` : '/api/admin/metrics';
+
       const [metricsRes, rulesRes] = await Promise.all([
-        apiRequest('/api/admin/metrics'),
+        apiRequest(metricsUrl),
         apiRequest('/api/admin/verification-rules'),
       ]);
       setData(metricsRes);
       if (metricsRes.platformSettings) {
         setBadgeSettings(metricsRes.platformSettings);
+      }
+      if (metricsRes.matchingWeights) {
+        setMatchingWeights(metricsRes.matchingWeights);
       }
       setRules(rulesRes.rules || []);
       if (isAdmin) {
@@ -62,10 +91,11 @@ export function AdminDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, dateRange, fromDate, toDate, auditSearch, auditRole]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 150);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   const handleReplySupport = async (ticketId: number) => {
@@ -94,6 +124,36 @@ export function AdminDashboardPage() {
       setGovNotice({ tone: 'error', text: err?.message || 'Failed to update settings.' });
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const weightsTotal =
+    Number(matchingWeights.experience || 0) +
+    Number(matchingWeights.skill_evidence || 0) +
+    Number(matchingWeights.qualifications || 0) +
+    Number(matchingWeights.location || 0) +
+    Number(matchingWeights.availability || 0) +
+    Number(matchingWeights.performance || 0);
+
+  const handleSaveMatchingWeights = async (e: FormEvent) => {
+    e.preventDefault();
+    if (weightsTotal !== 100) {
+      setGovNotice({ tone: 'error', text: `Matching weights must total exactly 100% (currently ${weightsTotal}%).` });
+      return;
+    }
+    setSavingWeights(true);
+    setGovNotice(null);
+    try {
+      const res = await apiRequest('/api/admin/matching-weights', {
+        method: 'PUT',
+        body: matchingWeights,
+      });
+      setMatchingWeights(res.weights);
+      setGovNotice({ tone: 'success', text: 'Stage B nurse matching weights updated and logged to audit trail.' });
+    } catch (err: any) {
+      setGovNotice({ tone: 'error', text: err?.message || 'Failed to update matching weights.' });
+    } finally {
+      setSavingWeights(false);
     }
   };
 
@@ -170,16 +230,21 @@ export function AdminDashboardPage() {
 
   const m = data.metrics;
   const kpis = [
-    { label: 'Registered Nurses', value: m.registeredNurses ?? 0, href: '/admin/applications', accent: 'text-[#172B4D]' },
-    { label: 'New Registrations (7d)', value: m.newRegistrations ?? 0, href: '/admin/applications', accent: 'text-[#145DA0]' },
+    { label: 'Total Registered Nurses', value: m.registeredNurses ?? 0, href: '/admin/applications', accent: 'text-[#172B4D]' },
+    { label: dateRange === 'all' ? 'New Registrations (7d)' : `New Registrations (${dateRange})`, value: m.newRegistrations ?? 0, href: '/admin/applications', accent: 'text-[#145DA0]' },
     { label: 'Profiles Under Review', value: m.profilesUnderReview ?? 0, href: '/admin/applications', accent: 'text-[#145DA0]' },
-    { label: 'Correction Requests', value: m.correctionRequests ?? 0, href: '/admin/applications', accent: 'text-amber-700' },
+    { label: 'Correction Required', value: m.correctionRequests ?? 0, href: '/admin/applications', accent: 'text-amber-700' },
     { label: 'Approved Nurses', value: m.approvedNurses ?? 0, href: '/admin/applications', accent: 'text-emerald-700' },
-    { label: 'Pending Verification', value: m.pendingVerification ?? 0, href: '/admin/applications', accent: 'text-[#1BA39C]' },
-    { label: 'Open Care Opportunities', value: m.openCareOpportunities ?? 0, href: isAdmin ? '/admin/duties' : '/admin/applications', accent: 'text-[#145DA0]' },
-    { label: 'New Applications', value: m.newApplications ?? 0, href: isAdmin ? '/admin/duties' : '/admin/applications', accent: 'text-[#1BA39C]' },
-    { label: 'Duty Offers', value: m.dutyOffers ?? 0, href: isAdmin ? '/admin/duties' : '/admin/applications', accent: 'text-[#145DA0]' },
-    { label: 'Confirmed Assignments', value: m.confirmedAssignments ?? 0, href: isAdmin ? '/admin/duties' : '/admin/applications', accent: 'text-emerald-700' },
+    { label: 'Rejected / Suspended', value: m.rejectedOrSuspended ?? 0, href: '/admin/applications', accent: 'text-red-700' },
+    { label: 'Documents Pending Review', value: m.documentsPendingReview ?? 0, href: '/admin/applications', accent: 'text-amber-700' },
+    { label: 'Police Check Pending', value: m.policePending ?? 0, href: '/admin/applications', accent: 'text-[#1BA39C]' },
+    { label: 'Badge Payment Pending', value: m.badgePaymentPending ?? 0, href: '/admin/applications', accent: 'text-amber-700' },
+    { label: 'Assessments Scheduled', value: m.assessmentsScheduled ?? 0, href: '/admin/applications', accent: 'text-[#145DA0]' },
+    { label: 'Open Care Opportunities', value: m.openCareOpportunities ?? 0, href: '/admin/duties', accent: 'text-[#145DA0]' },
+    { label: 'New Applications', value: m.newApplications ?? 0, href: '/admin/duties', accent: 'text-[#1BA39C]' },
+    { label: 'Shortlisted Nurses', value: m.shortlistedNurses ?? 0, href: '/admin/duties', accent: 'text-teal-700' },
+    { label: 'Pending Duty Offers', value: m.pendingDutyOffers ?? 0, href: '/admin/duties', accent: 'text-[#145DA0]' },
+    { label: 'Confirmed Assignments', value: m.confirmedAssignments ?? 0, href: '/admin/duties', accent: 'text-emerald-700' },
   ];
 
   return (
@@ -189,8 +254,8 @@ export function AdminDashboardPage() {
           title={isAdmin ? 'Admin Operations Overview' : 'Clinical Reviewer Overview'}
           subtitle={
             isAdmin
-              ? 'Live SQLite metrics across nurse registrations, verification queues, care opportunities, duty offers, and confirmed assignments.'
-              : 'Live nurse verification queue, clinical screening alerts, and competency assessment pipeline.'
+              ? 'Live SQLite metrics across nurse registrations, verification queues, care opportunities, matching shortlists, duty offers, and confirmed assignments.'
+              : 'Live nurse verification queue, high-risk care opportunity reviews, clinical screening alerts, and competency assessment pipeline.'
           }
           action={
             <div className="flex items-center gap-2">
@@ -200,24 +265,92 @@ export function AdminDashboardPage() {
               >
                 <Users className="h-4 w-4" /> Review Applications
               </Link>
-              {isAdmin && (
-                <Link
-                  href="/admin/duties"
-                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
-                >
-                  <BriefcaseMedical className="h-4 w-4 text-[#1BA39C]" /> Match Duties
-                </Link>
-              )}
+              <Link
+                href="/admin/duties"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+              >
+                <BriefcaseMedical className="h-4 w-4 text-[#1BA39C]" /> {isAdmin ? 'Match & Duties' : 'Clinical Duty Review'}
+              </Link>
             </div>
           }
         />
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        {/* Dynamic Date-Range, Search & Role Filter Bar */}
+        <SurfaceCard className="p-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All Time' },
+                  { id: '7d', label: 'Last 7d' },
+                  { id: '30d', label: 'Last 30d' },
+                  { id: '90d', label: 'Last 90d' },
+                  { id: 'custom', label: 'Custom Dates' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDateRange(opt.id)}
+                  className={`h-8 rounded-lg px-2.5 text-xs font-semibold transition-colors ${
+                    dateRange === opt.id
+                      ? 'bg-[#145DA0] text-white'
+                      : 'border border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {dateRange === 'custom' && (
+              <div className="flex items-center gap-1.5 text-xs">
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="h-8 rounded-lg border border-slate-300 px-2 text-xs"
+                />
+                <span className="text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="h-8 rounded-lg border border-slate-300 px-2 text-xs"
+                />
+              </div>
+            )}
+
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Filter audit activity by action, nurse, actor, or reason..."
+                className="h-8 w-full rounded-lg border border-slate-300 pl-8 pr-3 text-xs"
+              />
+            </div>
+
+            <select
+              value={auditRole}
+              onChange={(e) => setAuditRole(e.target.value)}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-[#172B4D]"
+            >
+              <option value="all">All Roles</option>
+              <option value="admin">Admin</option>
+              <option value="clinical_reviewer">Clinical Reviewer</option>
+              <option value="nurse">Nurse</option>
+            </select>
+          </div>
+        </SurfaceCard>
+
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
           {kpis.map((k) => (
             <Link key={k.label} href={k.href}>
               <SurfaceCard className="p-4 transition-colors hover:border-[#145DA0]/40">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{k.label}</p>
-                <p className={`mt-2 font-mono text-2xl font-bold tabular-nums ${k.accent}`}>{k.value}</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{k.label}</p>
+                <p className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${k.accent}`}>{k.value}</p>
               </SurfaceCard>
             </Link>
           ))}
@@ -228,27 +361,33 @@ export function AdminDashboardPage() {
           <SurfaceCard className="p-6 lg:col-span-7">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-base font-bold text-[#172B4D]">
-                <ClipboardCheck className="h-4 w-4 text-[#145DA0]" /> Recent Audit Activities
+                <ClipboardCheck className="h-4 w-4 text-[#145DA0]" /> Recent Audit Activity
               </h2>
-              <span className="text-xs text-slate-400">Latest 15 actions</span>
+              <span className="text-xs text-slate-400">
+                {(data.recentAuditActivities || []).length} matching record(s)
+              </span>
             </div>
-            <div className="mt-4 divide-y divide-slate-100">
-              {(data.recentAuditActivities || data.recentAudit || []).map((a: any) => (
-                <div key={a.id} className="py-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#172B4D]">{a.action}</span>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {new Date(a.created_at).toLocaleString()}
-                    </span>
+            {(data.recentAuditActivities || []).length === 0 ? (
+              <p className="mt-4 text-sm text-slate-500">No audit records match the active filter.</p>
+            ) : (
+              <div className="mt-4 max-h-[420px] divide-y divide-slate-100 overflow-y-auto pr-1">
+                {(data.recentAuditActivities || []).map((a: any) => (
+                  <div key={a.id} className="py-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#172B4D]">{a.action}</span>
+                      <span className="font-mono text-[11px] text-slate-400">
+                        {new Date(a.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[#4A5D75]">{a.reason}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Actor: {a.actor_name} ({a.actor_role})
+                      {a.target_nurse_name ? ` • Nurse: ${a.target_nurse_name}` : ''}
+                    </p>
                   </div>
-                  <p className="mt-0.5 text-[#4A5D75]">{a.reason}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    Actor: {a.actor_name} ({a.actor_role})
-                    {a.target_nurse_name ? ` • Nurse: ${a.target_nurse_name}` : ''}
-                  </p>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </SurfaceCard>
 
           {/* Right Panel: Support Inbox (Admin) or Verification Summary (Clinical Reviewer) */}
@@ -374,6 +513,84 @@ export function AdminDashboardPage() {
                 {savingSettings ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 Save Badge Policy
               </button>
+            </form>
+          )}
+
+          {/* Stage B Configurable Matching Weights (Admin-only, must sum to 100%) */}
+          {isAdmin && (
+            <form
+              onSubmit={(e) => void handleSaveMatchingWeights(e)}
+              className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#172B4D]">
+                    Two-Stage Matching Engine — Stage B Advisory Ranking Weights
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#4A5D75]">
+                    Only nurses passing Stage A hard eligibility gates are ranked. Weights must sum to 100% (Defaults: 35 / 25 / 15 / 10 / 10 / 5).
+                  </p>
+                </div>
+                <span
+                  className={`rounded-md px-2.5 py-1 font-mono text-xs font-bold ${
+                    weightsTotal === 100 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
+                  }`}
+                >
+                  Total: {weightsTotal}%
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {(
+                  [
+                    { key: 'experience', label: 'Experience (%)' },
+                    { key: 'skill_evidence', label: 'Skill Evidence (%)' },
+                    { key: 'qualifications', label: 'Qualifications (%)' },
+                    { key: 'location', label: 'Location (%)' },
+                    { key: 'availability', label: 'Availability (%)' },
+                    { key: 'performance', label: 'Performance (%)' },
+                  ] as const
+                ).map((item) => (
+                  <div key={item.key}>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">{item.label}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={(matchingWeights as any)[item.key]}
+                      onChange={(e) =>
+                        setMatchingWeights((prev) => ({ ...prev, [item.key]: Number(e.target.value) }))
+                      }
+                      className="h-8 w-full rounded border border-slate-300 bg-white px-2 font-mono text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMatchingWeights({
+                      experience: 35,
+                      skill_evidence: 25,
+                      qualifications: 15,
+                      location: 10,
+                      availability: 10,
+                      performance: 5,
+                    })
+                  }
+                  className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Reset Defaults
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingWeights || weightsTotal !== 100}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                >
+                  {savingWeights ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Save Ranking Weights
+                </button>
+              </div>
             </form>
           )}
 
