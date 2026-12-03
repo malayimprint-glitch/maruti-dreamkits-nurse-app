@@ -13,7 +13,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, SurfaceCard } from '@/components/ui-kit';
+import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { ServiceAreaMap, type SelectedLocation } from '@/components/maps/ServiceAreaMap';
 import { apiRequest, fetchAuthorizedBlobUrl } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
@@ -21,13 +21,14 @@ import { useAuth } from '@/context/auth-context';
 const STEPS = [
   { id: 1, label: 'Personal & Address' },
   { id: 2, label: 'Nursing Credentials' },
-  { id: 3, label: 'Skills & Services' },
-  { id: 4, label: 'Availability & Area' },
+  { id: 3, label: 'Skills & Specialties' },
+  { id: 4, label: 'Work Preferences' },
   { id: 5, label: 'References & Conduct' },
 ];
 
 const LANGUAGES_LIST = ['English', 'Hindi', 'Marathi', 'Gujarati', 'Kannada', 'Tamil', 'Telugu', 'Malayalam', 'Bengali', 'Punjabi', 'Urdu'];
-const SHIFT_OPTIONS = ['Day Shift (8h)', '12-Hour Day', '12-Hour Night', '24-Hour Live-in', 'Short Home Visits (2–4h)'];
+const WORKING_DAYS_DEFAULT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const SHIFT_OPTIONS = ['Day Shift', 'Night Shift', '12-Hour Duty', '24-Hour Live-in', 'Short Home Visits (2–4h)'];
 const SERVICE_CATEGORIES = [
   'Elderly Home Care',
   'Post-Surgical Recovery',
@@ -45,8 +46,10 @@ export function NurseProfilePage() {
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   const [form, setForm] = useState<any>({
+    full_name: user?.full_name || '',
     dob: '',
     gender: 'Female',
+    preferred_language: 'English',
     emergency_contact_name: '',
     emergency_contact_phone: '',
     current_address: '',
@@ -66,18 +69,26 @@ export function NurseProfilePage() {
     registration_expiry: '',
     experience_years: 2,
     current_employer: '',
+    previous_employment: '',
     clinical_summary: '',
-    skills: [] as { id: string; level: string }[],
+    skills: [] as any[],
     preferred_services: [] as string[],
     high_risk_acknowledged: false,
+    care_engagement_mode: 'Both',
     availability_type: 'Full-time',
-    shift_preferences: ['Day Shift (8h)'],
+    duty_duration_preference: 'Both',
+    shift_preferences: ['Day Shift'],
+    preferred_working_days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     travel_radius_km: 10,
     service_area_notes: '',
     available_from: '',
+    expected_compensation_daily: '',
+    expected_compensation_monthly: '',
     health_declaration: false,
     conduct_declaration: false,
     credentials_locked: 0,
+    re_review_required: 0,
+    re_review_reason: '',
     application_status: 'Draft',
   });
 
@@ -96,10 +107,28 @@ export function NurseProfilePage() {
     setLoading(true);
     try {
       const res = await apiRequest('/api/nurse/overview');
+      const normalizedSkills = (res.nurseSkills?.length ? res.nurseSkills : res.profile.skills || []).map((s: any) => ({
+        id: s.skill_id || s.id,
+        level: s.self_declared_level || s.level || 'Basic',
+        experience_duration: s.experience_duration || '',
+        cases_handled: s.cases_handled || '',
+        supporting_evidence: s.supporting_evidence || '',
+        assessment_status: s.assessment_status || 'Self-Declared',
+        reviewer_remarks: s.reviewer_remarks || '',
+      }));
+
       setForm({
         ...res.profile,
+        full_name: res.user?.full_name || user?.full_name || '',
+        preferred_language: res.profile.preferred_language || 'English',
+        previous_employment: res.profile.previous_employment || '',
+        care_engagement_mode: res.profile.care_engagement_mode || 'Both',
+        duty_duration_preference: res.profile.duty_duration_preference || 'Both',
+        preferred_working_days: res.profile.preferred_working_days || [],
+        expected_compensation_daily: res.profile.expected_compensation_daily ?? '',
+        expected_compensation_monthly: res.profile.expected_compensation_monthly ?? '',
         languages: res.profile.languages || [],
-        skills: res.profile.skills || [],
+        skills: normalizedSkills,
         preferred_services: res.profile.preferred_services || [],
         shift_preferences: res.profile.shift_preferences || [],
         high_risk_acknowledged: Boolean(res.profile.high_risk_acknowledged),
@@ -127,17 +156,49 @@ export function NurseProfilePage() {
     void loadData();
   }, [loadData]);
 
-  const isLocked = form.credentials_locked === 1 && form.application_status !== 'Correction Required';
+  const isLocked = ['Submitted', 'Under Review'].includes(form.application_status);
 
   const handleSave = async (nextStep?: number) => {
     setSaving(true);
     setMessage(null);
     try {
-      await apiRequest('/api/nurse/profile', {
+      const payload = {
+        ...form,
+        expected_compensation_daily:
+          form.expected_compensation_daily === '' || form.expected_compensation_daily === null
+            ? null
+            : Number(form.expected_compensation_daily),
+        expected_compensation_monthly:
+          form.expected_compensation_monthly === '' || form.expected_compensation_monthly === null
+            ? null
+            : Number(form.expected_compensation_monthly),
+      };
+      const res = await apiRequest('/api/nurse/profile', {
         method: 'PUT',
-        body: form,
+        body: payload,
       });
-      setMessage({ tone: 'success', text: 'Profile draft saved.' });
+      if (res.profile) {
+        setForm((prev: any) => ({
+          ...prev,
+          ...res.profile,
+          full_name: form.full_name,
+          skills: (res.nurseSkills || res.profile.skills || prev.skills).map((s: any) => ({
+            id: s.skill_id || s.id,
+            level: s.self_declared_level || s.level || 'Basic',
+            experience_duration: s.experience_duration || '',
+            cases_handled: s.cases_handled || '',
+            supporting_evidence: s.supporting_evidence || '',
+            assessment_status: s.assessment_status || 'Self-Declared',
+            reviewer_remarks: s.reviewer_remarks || '',
+          })),
+          expected_compensation_daily: res.profile.expected_compensation_daily ?? '',
+          expected_compensation_monthly: res.profile.expected_compensation_monthly ?? '',
+        }));
+      }
+      setMessage({
+        tone: 'success',
+        text: res.message || 'Profile draft saved.',
+      });
       if (nextStep) setStep(nextStep);
     } catch (err: any) {
       setMessage({ tone: 'error', text: err?.message || 'Could not save profile.' });
@@ -198,7 +259,10 @@ export function NurseProfilePage() {
     }));
   };
 
-  const toggleArrayValue = (field: 'languages' | 'preferred_services' | 'shift_preferences', value: string) => {
+  const toggleArrayValue = (
+    field: 'languages' | 'preferred_services' | 'shift_preferences' | 'preferred_working_days',
+    value: string
+  ) => {
     setForm((prev: any) => {
       const curr: string[] = prev[field] || [];
       const next = curr.includes(value) ? curr.filter((v) => v !== value) : [...curr, value];
@@ -208,14 +272,38 @@ export function NurseProfilePage() {
 
   const setSkillLevel = (skillId: string, level: string | null) => {
     setForm((prev: any) => {
-      const curr: { id: string; level: string }[] = prev.skills || [];
+      const curr: any[] = prev.skills || [];
       if (!level) {
         return { ...prev, skills: curr.filter((s) => s.id !== skillId) };
       }
       const exists = curr.some((s) => s.id === skillId);
-      const next = exists ? curr.map((s) => (s.id === skillId ? { ...s, level } : s)) : [...curr, { id: skillId, level }];
+      const next = exists
+        ? curr.map((s) => (s.id === skillId ? { ...s, level } : s))
+        : [
+            ...curr,
+            {
+              id: skillId,
+              level,
+              experience_duration: '',
+              cases_handled: '',
+              supporting_evidence: '',
+              assessment_status: 'Self-Declared',
+              reviewer_remarks: '',
+            },
+          ];
       return { ...prev, skills: next };
     });
+  };
+
+  const updateSkillDetail = (
+    skillId: string,
+    field: 'experience_duration' | 'cases_handled' | 'supporting_evidence',
+    value: string
+  ) => {
+    setForm((prev: any) => ({
+      ...prev,
+      skills: (prev.skills || []).map((s: any) => (s.id === skillId ? { ...s, [field]: value } : s)),
+    }));
   };
 
   const selectedHighRiskSkills = (form.skills || []).filter((s: any) =>
@@ -253,8 +341,20 @@ export function NurseProfilePage() {
         />
 
         {isLocked && (
-          <InlineNotice tone="info" title="Core Credentials Locked">
-            Because your application is <strong>{form.application_status}</strong>, qualification and Nursing Council registration fields are read-only until Admin requests a correction. You may still update availability, travel radius, and contact details.
+          <InlineNotice tone="info" title="Core Credentials Locked During Active Review">
+            Because your application is <strong>{form.application_status}</strong>, qualification and Nursing Council registration fields are read-only until review completes or Admin requests a correction. You may still update availability, travel radius, and contact details.
+          </InlineNotice>
+        )}
+
+        {form.application_status === 'Approved' && (
+          <InlineNotice tone="warning" title="Re-Review Policy for Approved Profiles">
+            You can update your availability and work preferences anytime. Editing critical nursing credentials or clinical skills on an Approved profile will automatically move your profile to <strong>Under Review</strong> for Clinical Re-Verification.
+          </InlineNotice>
+        )}
+
+        {Boolean(form.re_review_required) && form.re_review_reason && (
+          <InlineNotice tone="warning" title="Re-Review Triggered">
+            {form.re_review_reason}
           </InlineNotice>
         )}
 
@@ -313,6 +413,34 @@ export function NurseProfilePage() {
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Full Legal Name *</label>
+                  <input
+                    type="text"
+                    value={form.full_name || ''}
+                    onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                    placeholder="Full name as on Government Photo ID"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Registered Mobile Number</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={user?.mobile || ''}
+                    className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-600"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Registered Email Address</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={user?.email || ''}
+                    className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600"
+                  />
+                </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Date of Birth *</label>
                   <input
@@ -332,6 +460,20 @@ export function NurseProfilePage() {
                     <option value="Female">Female</option>
                     <option value="Male">Male</option>
                     <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Preferred Language</label>
+                  <select
+                    value={form.preferred_language || 'English'}
+                    onChange={(e) => setForm({ ...form, preferred_language: e.target.value })}
+                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {LANGUAGES_LIST.map((lang) => (
+                      <option key={lang} value={lang}>
+                        {lang}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -499,13 +641,13 @@ export function NurseProfilePage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Nursing Council Name (Good to have)</label>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Issuing Authority / Nursing Council (Good to have)</label>
                   <input
                     type="text"
                     disabled={isLocked}
                     value={form.council_name || ''}
                     onChange={(e) => setForm({ ...form, council_name: e.target.value })}
-                    placeholder="e.g., Maharashtra Nursing Council"
+                    placeholder="e.g., Maharashtra Nursing Council / INC"
                     className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
                   />
                 </div>
@@ -531,7 +673,7 @@ export function NurseProfilePage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Graduation Year</label>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Qualification Year</label>
                   <input
                     type="text"
                     disabled={isLocked}
@@ -565,6 +707,16 @@ export function NurseProfilePage() {
                   />
                 </div>
                 <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Previous Employment History</label>
+                  <input
+                    type="text"
+                    value={form.previous_employment || ''}
+                    onChange={(e) => setForm({ ...form, previous_employment: e.target.value })}
+                    placeholder="e.g., Ruby Hall Clinic ICU (2020–2023), Sahyadri Hospital Geriatric Ward (2018–2020)"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Clinical Experience Summary</label>
                   <textarea
                     rows={3}
@@ -582,9 +734,9 @@ export function NurseProfilePage() {
           {step === 3 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-base font-bold text-[#172B4D]">Structured Clinical Skills & Proficiency</h2>
+                <h2 className="text-base font-bold text-[#172B4D]">Structured Clinical Skills & Specialties (18 Care Areas)</h2>
                 <p className="text-xs text-[#4A5D75]">
-                  Select only skills you are trained and authorised to perform safely in home settings.
+                  Select only skills you are trained to perform safely. Selecting a skill records your <strong>self-declared experience</strong> and does not automatically confirm clinical competency — Maruti Dreamkits Clinical Reviewers assess each skill independently.
                 </p>
               </div>
 
@@ -592,38 +744,91 @@ export function NurseProfilePage() {
                 {(meta?.skills || []).map((skill) => {
                   const chosen = (form.skills || []).find((s: any) => s.id === skill.id);
                   return (
-                    <div key={skill.id} className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-[#172B4D]">{skill.label}</span>
-                          {skill.highRisk && (
-                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                              Higher-Risk Procedure
-                            </span>
-                          )}
+                    <div key={skill.id} className="p-4 space-y-3">
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[#172B4D]">{skill.label}</span>
+                            {skill.highRisk && (
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                                Higher-Risk Procedure
+                              </span>
+                            )}
+                            {chosen && (
+                              <StatusBadge status={chosen.assessment_status || 'Self-Declared'} />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500">{skill.category}</p>
                         </div>
-                        <p className="text-xs text-slate-500">{skill.category}</p>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {(['Basic', 'Intermediate', 'Advanced'] as const).map((lvl) => {
+                            const isSelected = chosen?.level === lvl;
+                            return (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onClick={() => setSkillLevel(skill.id, isSelected ? null : lvl)}
+                                className={`h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors ${
+                                  isSelected
+                                    ? 'border-[#145DA0] bg-[#145DA0] text-white'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                {lvl}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {(['Basic', 'Intermediate', 'Advanced'] as const).map((lvl) => {
-                          const isSelected = chosen?.level === lvl;
-                          return (
-                            <button
-                              key={lvl}
-                              type="button"
-                              onClick={() => setSkillLevel(skill.id, isSelected ? null : lvl)}
-                              className={`h-8 rounded-md border px-2.5 text-xs font-semibold transition-colors ${
-                                isSelected
-                                  ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {lvl}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {chosen && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                Experience Duration
+                              </label>
+                              <input
+                                type="text"
+                                value={chosen.experience_duration || ''}
+                                onChange={(e) => updateSkillDetail(skill.id, 'experience_duration', e.target.value)}
+                                placeholder="e.g., 2 years / 6 months"
+                                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                Relevant Cases Handled
+                              </label>
+                              <input
+                                type="text"
+                                value={chosen.cases_handled || ''}
+                                onChange={(e) => updateSkillDetail(skill.id, 'cases_handled', e.target.value)}
+                                placeholder="e.g., 15+ post-op home patients"
+                                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                                Supporting Evidence / Training Note
+                              </label>
+                              <input
+                                type="text"
+                                value={chosen.supporting_evidence || ''}
+                                onChange={(e) => updateSkillDetail(skill.id, 'supporting_evidence', e.target.value)}
+                                placeholder="e.g., ICU ward training / cert"
+                                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                              />
+                            </div>
+                          </div>
+                          {chosen.reviewer_remarks && (
+                            <p className="rounded border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-xs text-[#145DA0]">
+                              <strong>Clinical Reviewer Remarks:</strong> {chosen.reviewer_remarks}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -681,15 +886,28 @@ export function NurseProfilePage() {
           {step === 4 && (
             <div className="space-y-6">
               <div>
-                <h2 className="text-base font-bold text-[#172B4D]">Availability & Google Maps Service Radius</h2>
+                <h2 className="text-base font-bold text-[#172B4D]">Work Preferences & Service Area</h2>
                 <p className="text-xs text-[#4A5D75]">
-                  Search your Indian locality and set how far you are willing to travel for home-care duties.
+                  Configure your preferred duty format, shifts, working days, expected compensation, and travel zone on Google Maps.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Engagement Type</label>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Care Mode (Visiting / Live-in)</label>
+                  <select
+                    value={form.care_engagement_mode || 'Both'}
+                    onChange={(e) => setForm({ ...form, care_engagement_mode: e.target.value })}
+                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    <option value="Visiting">Visiting Only</option>
+                    <option value="Live-in">Live-in Only</option>
+                    <option value="Both">Both Visiting & Live-in</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Full-time / Part-time</label>
                   <select
                     value={form.availability_type || 'Full-time'}
                     onChange={(e) => setForm({ ...form, availability_type: e.target.value })}
@@ -698,6 +916,19 @@ export function NurseProfilePage() {
                     <option value="Full-time">Full-time</option>
                     <option value="Part-time">Part-time</option>
                     <option value="On-call / Visits">On-call / Short Visits</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Assignment Duration</label>
+                  <select
+                    value={form.duty_duration_preference || 'Both'}
+                    onChange={(e) => setForm({ ...form, duty_duration_preference: e.target.value })}
+                    className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    <option value="Short-term">Short-term (Days / Weeks)</option>
+                    <option value="Long-term">Long-term (Months / Yearly)</option>
+                    <option value="Both">Both Short-term & Long-term</option>
                   </select>
                 </div>
 
@@ -722,13 +953,40 @@ export function NurseProfilePage() {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Available From</label>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Earliest Availability</label>
                   <input
                     type="date"
                     value={form.available_from || ''}
                     onChange={(e) => setForm({ ...form, available_from: e.target.value })}
                     className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
                   />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-[#172B4D]">Expected Daily (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50000}
+                      value={form.expected_compensation_daily}
+                      onChange={(e) => setForm({ ...form, expected_compensation_daily: e.target.value })}
+                      placeholder="e.g., 1500"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-2.5 font-mono text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-[#172B4D]">Expected Monthly (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      value={form.expected_compensation_monthly}
+                      onChange={(e) => setForm({ ...form, expected_compensation_monthly: e.target.value })}
+                      placeholder="e.g., 32000"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-2.5 font-mono text-sm"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -749,6 +1007,29 @@ export function NurseProfilePage() {
                         }`}
                       >
                         {sh}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-[#172B4D]">Preferred Working Days</label>
+                <div className="flex flex-wrap gap-2">
+                  {(meta?.workingDays || WORKING_DAYS_DEFAULT).map((day) => {
+                    const active = (form.preferred_working_days || []).includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => toggleArrayValue('preferred_working_days', day)}
+                        className={`h-9 min-w-[48px] rounded-lg border px-3 text-xs font-semibold ${
+                          active
+                            ? 'border-[#1BA39C] bg-[#E8F7F6] text-[#116E69]'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {day}
                       </button>
                     );
                   })}

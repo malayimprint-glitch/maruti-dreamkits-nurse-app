@@ -24,6 +24,8 @@ export interface DocumentOcrResult {
   extractedDob: string;
   extractedRegNo: string;
   extractedExpiry: string;
+  missingFields: string[];
+  expiryIssues: string[];
   mismatches: string[];
   summary: string;
 }
@@ -35,16 +37,20 @@ export async function analyzeDocumentWithGemini(params: {
   profileName: string;
   profileDob: string;
   profileRegNo: string;
+  declaredExpiry?: string;
 }): Promise<DocumentOcrResult> {
   const ai = getGeminiClient();
   const base64Data = params.fileBuffer.toString('base64');
+  const today = new Date().toISOString().slice(0, 10);
 
   const prompt = `You are an Indian healthcare credential verification assistant for Maruti Dreamkits.
+Today's date is ${today}.
 Inspect the attached uploaded document (${params.expectedDocType}) carefully.
 Compare extracted values against the applicant's profile:
 - Profile Full Name: ${params.profileName || 'Not provided'}
 - Profile DOB: ${params.profileDob || 'Not provided'}
 - Profile Council Registration Number: ${params.profileRegNo || 'Not provided'}
+- Nurse Declared Expiry Date: ${params.declaredExpiry || 'Not provided'}
 
 Return strictly JSON matching the schema:
 - readable: boolean (false if blurry, cut-off, unreadable, or not a valid document)
@@ -53,7 +59,9 @@ Return strictly JSON matching the schema:
 - extractedDob: date of birth printed on document in YYYY-MM-DD if visible (or empty string)
 - extractedRegNo: nursing council registration number if visible (or empty string)
 - extractedExpiry: validity/expiry date in YYYY-MM-DD if visible (or empty string)
-- mismatches: array of clear human-readable discrepancy notes if extracted details conflict with profile or if validity is expired/cropped
+- missingFields: array of expected fields missing or illegible on this document (e.g. "Issuing authority seal not visible", "Registration expiry date missing")
+- expiryIssues: array of expiry warnings if expired or expiring within 60 days or conflicting with declared expiry
+- mismatches: array of clear human-readable discrepancy notes if extracted details conflict with profile
 - summary: 1-2 sentence advisory summary for the human Admin verifier (never approve or reject the nurse yourself).`;
 
   const response = await ai.models.generateContent({
@@ -83,6 +91,14 @@ Return strictly JSON matching the schema:
           extractedDob: { type: Type.STRING },
           extractedRegNo: { type: Type.STRING },
           extractedExpiry: { type: Type.STRING },
+          missingFields: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+          expiryIssues: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
           mismatches: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
@@ -96,6 +112,8 @@ Return strictly JSON matching the schema:
           'extractedDob',
           'extractedRegNo',
           'extractedExpiry',
+          'missingFields',
+          'expiryIssues',
           'mismatches',
           'summary',
         ],

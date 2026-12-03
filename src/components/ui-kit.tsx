@@ -5,15 +5,30 @@ import { fetchAuthorizedBlobUrl } from '@/lib/api';
 const STATUS_STYLES: Record<string, string> = {
   Approved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Verified: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Competent: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Reviewed - Cleared': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Recommend Approval': 'bg-emerald-50 text-emerald-800 border-emerald-200',
   'Completed - Passed': 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Confirmed: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Assignment Confirmed': 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Assigned: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Paid: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Resolved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Low: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Strong: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Available: 'bg-teal-50 text-teal-800 border-teal-200',
 
+  Submitted: 'bg-blue-50 text-[#145DA0] border-blue-200',
   'Under Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Under Admin Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Under Clinical Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Under Assessment': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Assessment Scheduled': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Assessment Booking Required': 'bg-teal-50 text-teal-800 border-teal-200',
+  'Recommend Practical Assessment': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  Shortlisted: 'bg-teal-50 text-teal-800 border-teal-200',
+  'Offer Received': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Duty Offer Received': 'bg-teal-50 text-teal-800 border-teal-200',
   Uploaded: 'bg-blue-50 text-[#145DA0] border-blue-200',
   Initiated: 'bg-blue-50 text-[#145DA0] border-blue-200',
   'Consent Submitted': 'bg-blue-50 text-[#145DA0] border-blue-200',
@@ -24,7 +39,22 @@ const STATUS_STYLES: Record<string, string> = {
   Offered: 'bg-blue-50 text-[#145DA0] border-blue-200',
   Open: 'bg-blue-50 text-[#145DA0] border-blue-200',
 
+  Draft: 'bg-slate-100 text-slate-700 border-slate-200',
+  Incomplete: 'bg-slate-100 text-slate-700 border-slate-200',
+  'Not Started': 'bg-slate-100 text-slate-600 border-slate-200',
+  'Not Available': 'bg-slate-100 text-slate-600 border-slate-200',
+  'Self-Declared': 'bg-slate-100 text-slate-700 border-slate-200',
+  Withdrawn: 'bg-slate-100 text-slate-700 border-slate-200',
+
   'Correction Required': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Issue Found': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Additional Information Required': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Payment Pending': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Pending Verification': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Pending Human Review': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Reviewed - Follow-up Needed': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Training Recommended': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Recommend Further Training': 'bg-amber-50 text-amber-800 border-amber-200',
   'Clarification Requested': 'bg-amber-50 text-amber-800 border-amber-200',
   'Completed - Retest Needed': 'bg-amber-50 text-amber-800 border-amber-200',
   Pending: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -32,6 +62,10 @@ const STATUS_STYLES: Record<string, string> = {
   'Needs Review': 'bg-amber-50 text-amber-800 border-amber-200',
 
   Rejected: 'bg-red-50 text-red-800 border-red-200',
+  'Not Approved': 'bg-red-50 text-red-800 border-red-200',
+  'Not Competent': 'bg-red-50 text-red-800 border-red-200',
+  'Recommend Rejection': 'bg-red-50 text-red-800 border-red-200',
+  'Not Selected': 'bg-red-50 text-red-800 border-red-200',
   Suspended: 'bg-red-50 text-red-800 border-red-200',
   Failed: 'bg-red-50 text-red-800 border-red-200',
   Expired: 'bg-red-50 text-red-800 border-red-200',
@@ -230,7 +264,7 @@ export function PrivateFilePreviewModal({
   doc,
   onClose,
 }: {
-  doc: { id: number; original_name: string; mime_type: string } | null;
+  doc: { id?: number; original_name: string; mime_type: string; customUrl?: string } | null;
   onClose: () => void;
 }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -246,7 +280,8 @@ export function PrivateFilePreviewModal({
     setError('');
     setBlobUrl(null);
 
-    fetchAuthorizedBlobUrl(`/api/documents/${doc.id}/file`)
+    const targetUrl = doc.customUrl || `/api/documents/${doc.id}/file`;
+    fetchAuthorizedBlobUrl(targetUrl)
       .then((res) => {
         if (!active) {
           URL.revokeObjectURL(res.blobUrl);

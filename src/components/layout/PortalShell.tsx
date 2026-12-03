@@ -5,11 +5,12 @@ import {
   Bell,
   BriefcaseMedical,
   ClipboardCheck,
+  Compass,
   ExternalLink,
   FileCheck2,
   FileText,
-  Globe,
   HelpCircle,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -17,6 +18,7 @@ import {
   Send,
   ShieldCheck,
   Stethoscope,
+  UserPlus,
   UserRound,
   Users,
   X,
@@ -38,17 +40,17 @@ function GmpQuotaBanner() {
   return (
     <div
       role="alert"
-      className="sticky top-0 z-50 flex items-center justify-between gap-4 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
+      className="sticky top-0 z-50 flex items-center justify-between gap-4 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 sm:text-sm"
     >
       <span>
-        Google Maps demo quota exceeded. To continue using Maps, add your own Google Maps Platform API key.{' '}
+        Google Maps demo quota exceeded. Add your own Google Maps Platform API key to continue.{' '}
         <a
           href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
           target="_blank"
           rel="noopener noreferrer"
           className="font-semibold underline hover:text-amber-950"
         >
-          How to fix this
+          How to fix
         </a>
       </span>
       <button
@@ -63,18 +65,18 @@ function GmpQuotaBanner() {
   );
 }
 
-export function LanguageToggle() {
+export function LanguageToggle({ compact = false }: { compact?: boolean }) {
   const { lang, setLang } = useLanguage();
   return (
     <div
-      className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-semibold"
+      className="inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-100/80 p-0.5 text-xs font-semibold"
       role="group"
       aria-label="Language switcher"
     >
       <button
         type="button"
         onClick={() => setLang('en')}
-        className={`rounded-md px-2.5 py-1 transition-colors ${
+        className={`rounded-full whitespace-nowrap transition-colors ${compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1'} ${
           lang === 'en' ? 'bg-white text-[#145DA0] shadow-xs' : 'text-slate-500 hover:text-slate-800'
         }`}
       >
@@ -83,7 +85,7 @@ export function LanguageToggle() {
       <button
         type="button"
         onClick={() => setLang('hi')}
-        className={`rounded-md px-2.5 py-1 transition-colors ${
+        className={`rounded-full whitespace-nowrap transition-colors ${compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1'} ${
           lang === 'hi' ? 'bg-white text-[#145DA0] shadow-xs' : 'text-slate-500 hover:text-slate-800'
         }`}
       >
@@ -94,50 +96,51 @@ export function LanguageToggle() {
 }
 
 export function BrandMark() {
-  const { tr } = useLanguage();
   return (
-    <Link href="/" className="flex items-center gap-2.5 focus:outline-none">
-      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#145DA0] text-white">
-        <Stethoscope className="h-5 w-5" />
+    <Link href="/" className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap focus:outline-none">
+      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#145DA0] text-white sm:h-9 sm:w-9">
+        <Stethoscope className="h-4 w-4 sm:h-5 sm:w-5" />
       </div>
-      <div className="leading-tight">
-        <span className="block font-display text-base font-bold tracking-tight text-[#172B4D]">
-          Maruti Dreamkits
-        </span>
-        <span className="block text-[11px] font-semibold text-[#1BA39C]">
-          {tr('Nurse Portal', 'नर्स पोर्टल')}
-        </span>
-      </div>
+      <span className="font-display text-base font-extrabold tracking-tight text-[#172B4D] sm:text-lg">
+        Maruti Dreamkits
+      </span>
     </Link>
   );
 }
 
 export function PublicShell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const { user } = useAuth();
   const { tr } = useLanguage();
 
-  const navItems = [
-    { href: '/how-it-works', label: tr('How It Works', 'यह कैसे काम करता है') },
+  const isStaff = user?.role === 'admin' || user?.role === 'clinical_reviewer';
+  const portalHref = user ? (isStaff ? '/admin/dashboard' : '/nurse/dashboard') : '/register';
+
+  const desktopNav = [
+    { href: '/how-it-works', label: tr('How It Works', 'कैसे काम करता है') },
     { href: '/documents-required', label: tr('Documents', 'दस्तावेज़') },
     { href: '/login', label: tr('Sign In', 'साइन इन') },
   ];
 
+  const isActive = (href: string) => location === href;
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#F6F8FA]">
+    <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
       <GmpQuotaBanner />
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+
+      {/* Crisp Top Bar — Compact on Mobile (Onsurity-style), 3-Zone on Desktop (WP Remote-style) */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 md:h-16 md:gap-8 lg:px-8">
           <BrandMark />
 
+          {/* Desktop Center Nav */}
           <nav className="hidden items-center gap-7 md:flex">
-            {navItems.map((item) => (
+            {desktopNav.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`whitespace-nowrap text-sm font-semibold transition-colors ${
-                  location === item.href
+                className={`whitespace-nowrap shrink-0 text-sm font-semibold transition-colors ${
+                  isActive(item.href)
                     ? 'text-[#145DA0]'
                     : 'text-[#4A5D75] hover:text-[#172B4D]'
                 }`}
@@ -149,103 +152,136 @@ export function PublicShell({ children }: { children: ReactNode }) {
               href="https://marutidreamkits.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-[#4A5D75] hover:text-[#145DA0]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-semibold text-[#4A5D75] transition-colors hover:text-[#145DA0]"
             >
-              {tr('Book a Nurse', 'नर्स बुक करें')}
+              {tr('Hire a Nurse', 'नर्स बुक करें')}
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </nav>
 
-          <div className="hidden items-center gap-3 md:flex">
+          {/* Desktop Right Action */}
+          <div className="hidden shrink-0 items-center gap-3 md:flex">
             <LanguageToggle />
-            {user ? (
-              <Link
-                href={user.role === 'admin' ? '/admin/dashboard' : '/nurse/dashboard'}
-                className="inline-flex h-10 items-center rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
-              >
-                {user.role === 'admin'
+            <Link
+              href={portalHref}
+              className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-xl bg-[#145DA0] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0F487D]"
+            >
+              {user
+                ? user.role === 'admin'
                   ? tr('Admin Desk', 'एडमिन डेस्क')
-                  : tr('My Dashboard', 'मेरा डैशबोर्ड')}
-              </Link>
-            ) : (
-              <Link
-                href="/register"
-                className="inline-flex h-10 items-center rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
-              >
-                {tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
-              </Link>
-            )}
+                  : user.role === 'clinical_reviewer'
+                    ? tr('Reviewer Desk', 'समीक्षक डेस्क')
+                    : tr('My Portal', 'मेरा पोर्टल')
+                : tr('Join Free', 'निःशुल्क जुड़ें')}
+            </Link>
           </div>
 
-          <div className="flex items-center gap-2 md:hidden">
-            <LanguageToggle />
-            <button
-              type="button"
-              onClick={() => setMobileOpen((v) => !v)}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
-              aria-label="Toggle navigation menu"
+          {/* Mobile Top-Right Compact Thumb Actions (Onsurity-style) */}
+          <div className="flex shrink-0 items-center gap-2 md:hidden">
+            <LanguageToggle compact />
+            <Link
+              href={user ? portalHref : '/login'}
+              aria-label={user ? 'Open Portal' : 'Sign In'}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[#172B4D] active:scale-95"
             >
-              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+              <UserRound className="h-4 w-4" />
+            </Link>
           </div>
         </div>
-
-        {mobileOpen && (
-          <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
-            <div className="flex flex-col gap-2">
-              {navItems.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg px-3 py-2 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
-                >
-                  {item.label}
-                </Link>
-              ))}
-              <a
-                href="https://marutidreamkits.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-[#4A5D75] hover:bg-slate-50"
-              >
-                {tr('Book a Nurse (marutidreamkits.com)', 'नर्स बुक करें (marutidreamkits.com)')}
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <Link
-                href={user ? (user.role === 'admin' ? '/admin/dashboard' : '/nurse/dashboard') : '/register'}
-                onClick={() => setMobileOpen(false)}
-                className="mt-2 inline-flex h-10 items-center justify-center rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white"
-              >
-                {user ? tr('Open Portal', 'पोर्टल खोलें') : tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
-              </Link>
-            </div>
-          </div>
-        )}
       </header>
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 pb-24 md:pb-0">{children}</main>
 
-      <footer className="border-t border-slate-200 bg-white">
+      {/* Quiet Footer (Desktop + below content on mobile) */}
+      <footer className="border-t border-slate-200 bg-white pb-24 md:pb-0">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <p className="text-xs font-medium text-[#4A5D75]">
-            © {new Date().getFullYear()} Maruti Dreamkits — {tr('Home-Care Nurse Matchmaking & Onboarding', 'होम-केयर नर्स मैचमेकिंग और ऑनबोर्डिंग')}
+            © {new Date().getFullYear()} Maruti Dreamkits · {tr('Nurse Portal', 'नर्स पोर्टल')}
           </p>
           <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#4A5D75]">
-            <Link href="/how-it-works" className="hover:text-[#145DA0]">{tr('How It Works', 'कैसे काम करता है')}</Link>
-            <Link href="/documents-required" className="hover:text-[#145DA0]">{tr('Documents', 'दस्तावेज़')}</Link>
-            <Link href="/login" className="hover:text-[#145DA0]">{tr('Sign In', 'साइन इन')}</Link>
+            <Link href="/how-it-works" className="hover:text-[#145DA0]">
+              {tr('How It Works', 'कैसे काम करता है')}
+            </Link>
+            <Link href="/documents-required" className="hover:text-[#145DA0]">
+              {tr('Documents', 'दस्तावेज़')}
+            </Link>
+            <Link href="/login" className="hover:text-[#145DA0]">
+              {tr('Sign In', 'साइन इन')}
+            </Link>
             <a
               href="https://marutidreamkits.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="hover:text-[#145DA0]"
+              className="inline-flex items-center gap-1 text-[#145DA0] hover:underline"
             >
               marutidreamkits.com
+              <ExternalLink className="h-3 w-3" />
             </a>
           </div>
         </div>
       </footer>
+
+      {/* Onsurity / PharmEasy Style Fixed Mobile Thumb Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
+      >
+        <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-1">
+          <Link
+            href="/"
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              isActive('/') ? 'text-[#145DA0]' : 'text-slate-500'
+            }`}
+          >
+            <Home className="h-5 w-5" />
+            <span>{tr('Home', 'होम')}</span>
+          </Link>
+
+          <Link
+            href="/how-it-works"
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              isActive('/how-it-works') ? 'text-[#145DA0]' : 'text-slate-500'
+            }`}
+          >
+            <Compass className="h-5 w-5" />
+            <span>{tr('Steps', 'चरण')}</span>
+          </Link>
+
+          {/* Raised Center Primary Action Button (Onsurity Signature) */}
+          <Link
+            href={portalHref}
+            className="flex flex-col items-center justify-center"
+            aria-label={user ? tr('Open Portal', 'पोर्टल खोलें') : tr('Join Free', 'जुड़ें')}
+          >
+            <span className="-mt-6 flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-[#172B4D] text-white shadow-md transition-transform active:scale-95">
+              {user ? <ShieldCheck className="h-6 w-6" /> : <UserPlus className="h-6 w-6" />}
+            </span>
+            <span className="mt-0.5 text-[10px] font-bold text-[#172B4D]">
+              {user ? tr('Portal', 'पोर्टल') : tr('Join', 'जुड़ें')}
+            </span>
+          </Link>
+
+          <Link
+            href="/documents-required"
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              isActive('/documents-required') ? 'text-[#145DA0]' : 'text-slate-500'
+            }`}
+          >
+            <FileText className="h-5 w-5" />
+            <span>{tr('Docs', 'दस्तावेज़')}</span>
+          </Link>
+
+          <Link
+            href={user ? portalHref : '/login'}
+            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              isActive('/login') ? 'text-[#145DA0]' : 'text-slate-500'
+            }`}
+          >
+            <UserRound className="h-5 w-5" />
+            <span>{user ? tr('Me', 'प्रोफ़ाइल') : tr('Sign In', 'लॉगिन')}</span>
+          </Link>
+        </div>
+      </nav>
     </div>
   );
 }
@@ -257,6 +293,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const isAdmin = user?.role === 'admin';
+  const isClinicalReviewer = user?.role === 'clinical_reviewer';
+  const isStaff = isAdmin || isClinicalReviewer;
 
   const nurseNav = [
     { href: '/nurse/dashboard', label: tr('Dashboard', 'डैशबोर्ड'), icon: LayoutDashboard },
@@ -275,12 +313,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const adminNav = [
     { href: '/admin/dashboard', label: tr('Overview', 'ओवरव्यू'), icon: LayoutDashboard },
     { href: '/admin/applications', label: tr('Nurse Applications', 'नर्स आवेदन'), icon: Users },
-    { href: '/admin/duties', label: tr('Match & Duties', 'मैचिंग और ड्यूटी'), icon: BriefcaseMedical },
+    ...(isAdmin ? [{ href: '/admin/duties', label: tr('Match & Duties', 'मैचिंग और ड्यूटी'), icon: BriefcaseMedical }] : []),
     { href: '/admin/community', label: tr('Community', 'कम्युनिटी'), icon: MessageSquare },
   ];
 
-  const nav = isAdmin ? adminNav : nurseNav;
+  const nav = isStaff ? adminNav : nurseNav;
   const activeItem = nav.find((item) => location === item.href || location.startsWith(`${item.href}/`));
+  const isRouteActive = (href: string) => location === href || location.startsWith(`${href}/`);
 
   const handleLogout = async () => {
     await logout();
@@ -294,7 +333,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => setDrawerOpen(false)}
-          className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 lg:hidden"
+          aria-label="Close menu"
+          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden"
         >
           <X className="h-5 w-5" />
         </button>
@@ -303,21 +343,25 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       <div className="border-b border-slate-100 px-5 py-3.5">
         <p className="truncate text-sm font-bold text-[#172B4D]">{user?.full_name}</p>
         <p className="truncate text-xs text-slate-500">{user?.email}</p>
-        <p className="mt-1 text-[11px] font-semibold uppercase tracking-wider text-[#1BA39C]">
-          {isAdmin ? tr('Admin Desk', 'एडमिन डेस्क') : tr('Nurse Account', 'नर्स खाता')}
+        <p className="mt-1 text-[11px] font-semibold text-[#1BA39C]">
+          {isAdmin
+            ? tr('Admin Desk', 'एडमिन डेस्क')
+            : isClinicalReviewer
+              ? tr('Clinical Reviewer', 'क्लिनिकल समीक्षक')
+              : tr('Nurse Account', 'नर्स खाता')}
         </p>
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
         {nav.map((item) => {
           const Icon = item.icon;
-          const active = location === item.href || location.startsWith(`${item.href}/`);
+          const active = isRouteActive(item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
               onClick={() => setDrawerOpen(false)}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${
                 active
                   ? 'bg-[#E8F4FB] text-[#145DA0]'
                   : 'text-[#4A5D75] hover:bg-slate-100 hover:text-[#172B4D]'
@@ -335,7 +379,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           href="https://marutidreamkits.com/"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold text-[#4A5D75] hover:bg-slate-100"
+          className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-[#4A5D75] hover:bg-slate-100"
         >
           <span>marutidreamkits.com</span>
           <ExternalLink className="h-3.5 w-3.5" />
@@ -343,7 +387,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => void handleLogout()}
-          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
+          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
         >
           <LogOut className="h-4 w-4" />
           {tr('Sign Out', 'साइन आउट')}
@@ -356,68 +400,175 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col bg-[#F6F8FA]">
       <GmpQuotaBanner />
       <div className="flex flex-1">
-        <aside className="hidden w-[260px] shrink-0 border-r border-slate-200 lg:block">
+        <aside className="hidden w-[256px] shrink-0 border-r border-slate-200 lg:block">
           <div className="sticky top-0 h-screen">{sidebarContent}</div>
         </aside>
 
         {drawerOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
-            <div className="w-[270px] max-w-[82vw] border-r border-slate-200 bg-white shadow-xl">
+            <div className="w-[280px] max-w-[84vw] border-r border-slate-200 bg-white shadow-xl">
               {sidebarContent}
             </div>
-            <div className="flex-1 bg-slate-900/40" onClick={() => setDrawerOpen(false)} />
+            <div className="flex-1 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
           </div>
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
-                aria-label="Open menu"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-              <div className="flex items-center gap-2 text-sm">
+          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md sm:px-6 lg:h-16 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Link href="/" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#145DA0] text-white lg:hidden">
+                <Stethoscope className="h-4 w-4" />
+              </Link>
+              <div className="flex min-w-0 items-center gap-2 text-sm">
                 <span className="hidden font-semibold text-slate-400 sm:inline">
-                  {isAdmin ? tr('Admin', 'एडमिन') : tr('Nurse', 'नर्स')}
+                  {isAdmin
+                    ? tr('Admin', 'एडमिन')
+                    : isClinicalReviewer
+                      ? tr('Clinical Reviewer', 'क्लिनिकल समीक्षक')
+                      : tr('Nurse', 'नर्स')}
                 </span>
                 <span className="hidden text-slate-300 sm:inline">/</span>
-                <span className="font-bold text-[#172B4D]">
-                  {activeItem?.label || (location.includes('/admin/applications/') ? tr('Application Review', 'आवेदन समीक्षा') : tr('Workspace', 'पोर्टल'))}
+                <span className="truncate font-bold text-[#172B4D]">
+                  {activeItem?.label || (location.includes('/admin/applications/') ? tr('Application Review', 'आवेदन समीक्षा') : tr('Portal', 'पोर्टल'))}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <Globe className="hidden h-4 w-4 text-slate-400 sm:block" />
-              <LanguageToggle />
-              {!isAdmin && (
+            <div className="flex shrink-0 items-center gap-2">
+              <LanguageToggle compact />
+              {!isStaff && (
                 <Link
                   href="/nurse/documents"
-                  className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 sm:inline-flex"
+                  className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#172B4D] hover:bg-slate-50 sm:inline-flex"
                 >
                   <FileCheck2 className="h-3.5 w-3.5 text-[#1BA39C]" />
                   {tr('Docs', 'दस्तावेज़')}
                 </Link>
               )}
               <Link
-                href={isAdmin ? '/admin/applications' : '/nurse/notifications'}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+                href={isStaff ? '/admin/applications' : '/nurse/notifications'}
+                aria-label={isStaff ? 'Applications queue' : 'Notifications'}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-[#145DA0] hover:bg-slate-50 sm:w-auto sm:gap-1.5 sm:rounded-xl sm:px-3 sm:text-xs sm:font-semibold sm:text-[#172B4D]"
               >
-                {isAdmin ? <Users className="h-4 w-4 text-[#145DA0]" /> : <Bell className="h-4 w-4 text-[#145DA0]" />}
-                <span className="hidden sm:inline">{isAdmin ? tr('Queue', 'सूची') : tr('Alerts', 'अलर्ट')}</span>
+                {isStaff ? <Users className="h-4 w-4 text-[#145DA0]" /> : <Bell className="h-4 w-4 text-[#145DA0]" />}
+                <span className="hidden sm:inline">{isStaff ? tr('Queue', 'सूची') : tr('Alerts', 'अलर्ट')}</span>
               </Link>
             </div>
           </header>
 
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-24 sm:px-6 lg:px-8 lg:py-6 lg:pb-8">
             {children}
           </main>
         </div>
       </div>
+
+      {/* Logged-In Mobile Thumb-First Bottom Navigation Bar (Onsurity-style) */}
+      <nav
+        aria-label="Workspace mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden"
+      >
+        <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-1">
+          {isStaff ? (
+            <>
+              <Link
+                href="/admin/dashboard"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  isRouteActive('/admin/dashboard') ? 'text-[#145DA0]' : 'text-slate-500'
+                }`}
+              >
+                <LayoutDashboard className="h-5 w-5" />
+                <span>{tr('Home', 'होम')}</span>
+              </Link>
+              <Link
+                href="/admin/applications"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  isRouteActive('/admin/applications') ? 'text-[#145DA0]' : 'text-slate-500'
+                }`}
+              >
+                <Users className="h-5 w-5" />
+                <span>{tr('Nurses', 'नर्स')}</span>
+              </Link>
+              <Link
+                href={isAdmin ? '/admin/duties' : '/admin/applications'}
+                className="flex flex-col items-center justify-center"
+                aria-label={isAdmin ? tr('Duties', 'ड्यूटी') : tr('Review', 'समीक्षा')}
+              >
+                <span className="-mt-6 flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-[#172B4D] text-white shadow-md active:scale-95">
+                  {isAdmin ? <BriefcaseMedical className="h-5 w-5" /> : <ClipboardCheck className="h-5 w-5" />}
+                </span>
+                <span className="mt-0.5 text-[10px] font-bold text-[#172B4D]">
+                  {isAdmin ? tr('Duties', 'ड्यूटी') : tr('Review', 'समीक्षा')}
+                </span>
+              </Link>
+              <Link
+                href="/admin/community"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  isRouteActive('/admin/community') ? 'text-[#145DA0]' : 'text-slate-500'
+                }`}
+              >
+                <MessageSquare className="h-5 w-5" />
+                <span>{tr('Feed', 'कम्युनिटी')}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-slate-500"
+              >
+                <Menu className="h-5 w-5" />
+                <span>{tr('More', 'मेनू')}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/nurse/dashboard"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  isRouteActive('/nurse/dashboard') ? 'text-[#145DA0]' : 'text-slate-500'
+                }`}
+              >
+                <Home className="h-5 w-5" />
+                <span>{tr('Home', 'होम')}</span>
+              </Link>
+              <Link
+                href="/nurse/profile"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  isRouteActive('/nurse/profile') ? 'text-[#145DA0]' : 'text-slate-500'
+                }`}
+              >
+                <UserRound className="h-5 w-5" />
+                <span>{tr('Profile', 'प्रोफ़ाइल')}</span>
+              </Link>
+              <Link
+                href="/nurse/duties"
+                className="flex flex-col items-center justify-center"
+                aria-label={tr('Duties', 'ड्यूटी')}
+              >
+                <span className="-mt-6 flex h-13 w-13 items-center justify-center rounded-full border-4 border-white bg-[#172B4D] text-white shadow-md active:scale-95">
+                  <BriefcaseMedical className="h-5 w-5" />
+                </span>
+                <span className="mt-0.5 text-[10px] font-bold text-[#172B4D]">{tr('Duties', 'ड्यूटी')}</span>
+              </Link>
+              <Link
+                href="/nurse/documents"
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  isRouteActive('/nurse/documents') ? 'text-[#145DA0]' : 'text-slate-500'
+                }`}
+              >
+                <FileText className="h-5 w-5" />
+                <span>{tr('Docs', 'दस्तावेज़')}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-slate-500"
+              >
+                <Menu className="h-5 w-5" />
+                <span>{tr('More', 'मेनू')}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </nav>
     </div>
   );
 }

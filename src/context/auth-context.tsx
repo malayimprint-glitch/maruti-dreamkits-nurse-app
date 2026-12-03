@@ -1,13 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { apiRequest, setAuthToken } from '@/lib/api';
 
+export type UserRole = 'nurse' | 'admin' | 'clinical_reviewer';
+
 export interface SessionUser {
   id: number;
-  role: 'nurse' | 'admin';
+  role: UserRole;
   full_name: string;
   email: string;
   mobile: string;
   is_verified_otp: number;
+  is_active?: number;
 }
 
 export interface PortalMeta {
@@ -35,9 +38,39 @@ export interface PortalMeta {
   }[];
   assessmentCentres: string[];
   assessmentSlots: string[];
+  workingDays?: string[];
+  businessTimezone?: string;
+  careModes?: string[];
+  dutyFrequencies?: string[];
+  subscriptionPlans?: {
+    code: 'free' | 'pro';
+    name: string;
+    monthly_price_inr: number;
+    monthly_application_limit: number;
+    expanded_opportunity_access: number;
+    priority_alerts: number;
+    description: string;
+    features: string[];
+    is_active: number;
+  }[];
+  platformSettings?: {
+    verified_badge_fee_inr: number;
+    verified_badge_validity_days: number;
+  };
   adminClaimed: boolean;
   envAdminMode: boolean;
   previewTestLoginEnabled?: boolean;
+  roles?: UserRole[];
+  statuses?: {
+    profile: string[];
+    verification: string[];
+    application: string[];
+    police: string[];
+    badge?: string[];
+    skillAssessment?: string[];
+    screeningReview?: string[];
+    clinicalRecommendation?: string[];
+  };
 }
 
 interface AuthContextValue {

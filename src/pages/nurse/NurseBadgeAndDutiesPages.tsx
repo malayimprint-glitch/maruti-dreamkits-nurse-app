@@ -12,6 +12,7 @@ import {
   MapPin,
   MessageSquare,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
 import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
@@ -23,10 +24,12 @@ export function NurseVerifiedBadgePage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
-  // Payment checkout state
-  const [paymentMethod, setPaymentMethod] = useState('UPI (Google Pay / PhonePe — Test Checkout)');
+  // Payment submission state
+  const [paymentMethod, setPaymentMethod] = useState('UPI (Google Pay / PhonePe / Paytm)');
+  const [transactionRef, setTransactionRef] = useState('');
   const [policyAgreed, setPolicyAgreed] = useState(false);
 
   // Slot scheduler state
@@ -39,6 +42,7 @@ export function NurseVerifiedBadgePage() {
     try {
       const res = await apiRequest('/api/nurse/overview');
       setData(res);
+      if (res.badge?.transaction_ref) setTransactionRef(res.badge.transaction_ref);
       if (res.badge?.slot_date) setSlotDate(res.badge.slot_date);
       if (res.badge?.slot_time) setSlotTime(res.badge.slot_time);
       if (res.badge?.assessment_centre) setCentre(res.badge.assessment_centre);
@@ -61,14 +65,33 @@ export function NurseVerifiedBadgePage() {
     try {
       await apiRequest('/api/badge/pay', {
         method: 'POST',
-        body: { paymentMethod, policyAgreed },
+        body: { paymentMethod, transactionRef, policyAgreed },
       });
       await load();
-      setNotice({ tone: 'success', text: '₹500 assessment fee recorded! Book your in-person assessment slot below.' });
+      setNotice({
+        tone: 'success',
+        text: 'Payment details recorded (Status: Payment Pending). Once Maruti Dreamkits Admin verifies your payment evidence, assessment slot booking will unlock.',
+      });
     } catch (err: any) {
-      setNotice({ tone: 'error', text: err?.message || 'Payment could not be completed.' });
+      setNotice({ tone: 'error', text: err?.message || 'Payment details could not be recorded.' });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleReceiptUpload = async (file: File) => {
+    setUploadingReceipt(true);
+    setNotice(null);
+    try {
+      const fd = new FormData();
+      fd.append('receipt', file);
+      await apiRequest('/api/badge/receipt', { method: 'POST', body: fd, isFormData: true });
+      await load();
+      setNotice({ tone: 'success', text: `Payment receipt (${file.name}) uploaded securely for Admin verification.` });
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Receipt upload failed.' });
+    } finally {
+      setUploadingReceipt(false);
     }
   };
 
@@ -107,14 +130,19 @@ export function NurseVerifiedBadgePage() {
 
   const { profile, badge } = data;
   const unlocked = profile.application_status === 'Approved';
+  const feeAmount = badge?.fee_amount ?? data.platformSettings?.verified_badge_fee_inr ?? 500;
+  const validityDays = badge?.validity_days ?? data.platformSettings?.verified_badge_validity_days ?? 365;
+  const badgeStatus = badge?.badge_status || (unlocked ? 'Available' : 'Not Available');
+  const paymentVerified = badge?.payment_verified === 1;
+  const paymentPending = badgeStatus === 'Payment Pending';
 
   return (
     <WorkspaceShell>
       <div className="space-y-6">
         <SectionHeader
           title="Get Verified with Maruti Dreamkits"
-          subtitle="Optional ₹500 in-person verification & assessment to earn your Verified Badge."
-          action={<StatusBadge status={badge?.badge_status || 'Not Applied'} />}
+          subtitle={`Optional ₹${feeAmount} in-person verification & practical competency assessment (valid ${validityDays} days once awarded).`}
+          action={<StatusBadge status={badgeStatus} />}
         />
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
@@ -128,13 +156,29 @@ export function NurseVerifiedBadgePage() {
               Unlocks After Your Nurse Profile Is Approved
             </h2>
             <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-[#4A5D75]">
-              Your current application status is <strong>{profile.application_status}</strong>. Basic onboarding and Admin approval are completely free. Once Admin approves your profile, the optional ₹500 Verified Badge assessment opens here.
+              Your current application status is <strong>{profile.application_status}</strong>. Basic onboarding and Admin approval are completely free. Once Admin approves your profile, the optional ₹{feeAmount} Verified Badge assessment opens here.
             </p>
           </SurfaceCard>
         ) : (
           <div className="space-y-6">
+            {badgeStatus === 'Under Assessment' && (
+              <InlineNotice tone="info" title="Practical Competency Assessment In Progress">
+                Your assessment is currently being reviewed by our clinical assessor team. You will receive an instant notification once the rubric outcome is finalised.
+              </InlineNotice>
+            )}
+            {badgeStatus === 'Not Approved' && (
+              <InlineNotice tone="warning" title="Badge Not Approved — Re-Assessment Guidance">
+                {badge.assessor_notes || 'Your practical assessment did not meet all pass criteria. Please review the assessor remarks below and contact Maruti Dreamkits for re-assessment guidance.'}
+              </InlineNotice>
+            )}
+            {(badgeStatus === 'Expired' || badgeStatus === 'Suspended') && (
+              <InlineNotice tone="error" title={`Verified Badge ${badgeStatus}`}>
+                {badge.assessor_notes || 'Please contact Maruti Dreamkits Admin via Help & Support for renewal or reinstatement steps.'}
+              </InlineNotice>
+            )}
+
             {/* Active Verified Badge Digital Credential Card */}
-            {badge?.badge_status === 'Verified' && (
+            {badgeStatus === 'Verified' && (
               <SurfaceCard className="border-emerald-200 bg-gradient-to-br from-white to-emerald-50/40 p-6">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                   <div className="flex items-start gap-4">
@@ -150,7 +194,7 @@ export function NurseVerifiedBadgePage() {
                         Verification Level: {badge.verification_level}
                       </p>
                       <p className="mt-1 font-mono text-xs text-slate-500">
-                        Issued: {badge.badge_issued_at?.slice(0, 10)} • Valid Until: {badge.badge_expires_at} • Receipt: {badge.receipt_number}
+                        Issued: {badge.badge_issued_at?.slice(0, 10)} • Valid Until: {badge.badge_expires_at} ({validityDays}d) • Receipt: {badge.receipt_number}
                       </p>
                     </div>
                   </div>
@@ -176,17 +220,17 @@ export function NurseVerifiedBadgePage() {
                 )}
 
                 <p className="mt-4 text-xs text-slate-500">
-                  Certified by Maruti Dreamkits internal verification and practical skills assessment.
+                  Certified by Maruti Dreamkits internal verification and practical skills assessment. Note: High-risk clinical duties always require verified clinical competency in addition to badge status.
                 </p>
               </SurfaceCard>
             )}
 
-            {/* Programme Overview & Policy */}
+            {/* Programme Overview & 6-Step Workflow */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               <SurfaceCard className="p-6 lg:col-span-5">
-                <h2 className="text-base font-bold text-[#172B4D]">What the ₹500 Assessment Includes</h2>
+                <h2 className="text-base font-bold text-[#172B4D]">What the ₹{feeAmount} Assessment Includes</h2>
                 <p className="mt-1 text-xs text-[#4A5D75]">
-                  One-time annual assessment by a senior nurse assessor.
+                  Optional {validityDays}-day credential assessed by a senior nurse assessor.
                 </p>
                 <ul className="mt-4 space-y-2.5 text-sm text-[#172B4D]">
                   <li className="flex items-start gap-2.5">
@@ -199,50 +243,131 @@ export function NurseVerifiedBadgePage() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1BA39C]" />
-                    Documented clinical & family communication rubric scored by Maruti Dreamkits staff
+                    Documented clinical & family communication rubric scored by Clinical Reviewers
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#1BA39C]" />
-                    Priority eligibility for high-trust home-care duties requiring the Verified Badge
+                    Priority eligibility for verified home-care duties
                   </li>
                 </ul>
 
                 <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900">
-                  <strong>Clear Fee Policy:</strong> Paying ₹500 books your assessment and never automatically grants the badge. Approval is issued strictly after passing the documented in-person staff evaluation.
+                  <strong>Clear Fee Policy:</strong> Paying ₹{feeAmount} covers verification and practical assessment — payment never automatically issues a badge. Admin verifies your payment evidence first, then you book your slot and pass the documented in-person evaluation.
                 </div>
               </SurfaceCard>
 
               <div className="space-y-6 lg:col-span-7">
-                {/* Step 1: Payment */}
+                {/* Step 1: Payment Reference & Receipt Evidence */}
                 <SurfaceCard className="p-6">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <CreditCard className="h-5 w-5 text-[#145DA0]" />
-                      <h3 className="text-base font-bold text-[#172B4D]">Step 1: ₹500 Assessment Fee</h3>
+                      <h3 className="text-base font-bold text-[#172B4D]">Step 1: ₹{feeAmount} Assessment Fee & Receipt</h3>
                     </div>
-                    <StatusBadge status={badge?.payment_status || 'Not Paid'} />
+                    <StatusBadge
+                      status={paymentVerified ? 'Verified' : paymentPending ? 'Payment Pending' : badge?.payment_status || 'Not Paid'}
+                    />
                   </div>
 
-                  {badge?.payment_status === 'Paid' ? (
+                  {badge?.payment_rejection_reason && !paymentVerified && (
+                    <div className="mt-3">
+                      <InlineNotice tone="warning" title="Payment Evidence Needs Re-Submission">
+                        {badge.payment_rejection_reason}
+                      </InlineNotice>
+                    </div>
+                  )}
+
+                  {paymentVerified ? (
                     <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 text-sm">
-                      <p className="font-bold text-emerald-900">Payment Confirmed — ₹500.00</p>
+                      <p className="font-bold text-emerald-900">Payment Verified by Admin — ₹{feeAmount}.00</p>
                       <p className="mt-1 font-mono text-xs text-emerald-800">
-                        Receipt: {badge.receipt_number} • Method: {badge.payment_method} • Paid: {badge.paid_at?.slice(0, 10)}
+                        Receipt: {badge.receipt_number}
+                        {badge.transaction_ref ? ` • Ref: ${badge.transaction_ref}` : ''} • Method: {badge.payment_method}
                       </p>
+                    </div>
+                  ) : paymentPending ? (
+                    <div className="mt-4 space-y-3">
+                      <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4 text-sm">
+                        <p className="font-bold text-[#145DA0]">Payment Evidence Recorded — Awaiting Admin Verification</p>
+                        <p className="mt-1 font-mono text-xs text-slate-600">
+                          Receipt: {badge.receipt_number}
+                          {badge.transaction_ref ? ` • Txn Ref: ${badge.transaction_ref}` : ''} • Mode: {badge.payment_method}
+                        </p>
+                        <p className="mt-1.5 text-xs text-[#4A5D75]">
+                          Once Maruti Dreamkits Admin verifies your payment evidence, Step 2 (Assessment Slot Booking) unlocks automatically.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+                        <span className="text-[#4A5D75]">
+                          {badge.receipt_original_name
+                            ? `Receipt uploaded: ${badge.receipt_original_name}`
+                            : 'Optional: Upload UPI screenshot or bank receipt (PDF/JPG/PNG)'}
+                        </span>
+                        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#145DA0] bg-white px-3 text-xs font-semibold text-[#145DA0] hover:bg-[#E8F4FB]">
+                          {uploadingReceipt ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                          {badge.receipt_original_name ? 'Replace Receipt' : 'Upload Receipt'}
+                          <input
+                            type="file"
+                            accept=".pdf,image/jpeg,image/png"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleReceiptUpload(f);
+                            }}
+                          />
+                        </label>
+                      </div>
                     </div>
                   ) : (
                     <form onSubmit={(e) => void handlePay(e)} className="mt-4 space-y-4">
-                      <div>
-                        <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Payment Mode</label>
-                        <select
-                          value={paymentMethod}
-                          onChange={(e) => setPaymentMethod(e.target.value)}
-                          className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
-                        >
-                          <option value="UPI (Google Pay / PhonePe — Test Checkout)">UPI (Google Pay / PhonePe — Test Checkout)</option>
-                          <option value="Debit / RuPay Card (Test Checkout)">Debit / RuPay Card (Test Checkout)</option>
-                          <option value="NetBanking (Test Checkout)">NetBanking (Test Checkout)</option>
-                        </select>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Payment Mode</label>
+                          <select
+                            value={paymentMethod}
+                            onChange={(e) => setPaymentMethod(e.target.value)}
+                            className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                          >
+                            <option value="UPI (Google Pay / PhonePe / Paytm)">UPI (Google Pay / PhonePe / Paytm)</option>
+                            <option value="Bank Transfer (IMPS / NEFT)">Bank Transfer (IMPS / NEFT)</option>
+                            <option value="Debit / RuPay Card">Debit / RuPay Card</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">
+                            UTR / Transaction Reference *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={transactionRef}
+                            onChange={(e) => setTransactionRef(e.target.value)}
+                            placeholder="e.g., UTR428910394812"
+                            className="h-11 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+                        <span className="text-[#4A5D75]">
+                          {badge?.receipt_original_name
+                            ? `Receipt attached: ${badge.receipt_original_name}`
+                            : 'Optional: Attach payment screenshot or PDF receipt'}
+                        </span>
+                        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-100">
+                          {uploadingReceipt ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                          Upload Receipt
+                          <input
+                            type="file"
+                            accept=".pdf,image/jpeg,image/png"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleReceiptUpload(f);
+                            }}
+                          />
+                        </label>
                       </div>
 
                       <label className="flex items-start gap-2.5 text-xs leading-relaxed text-[#4A5D75]">
@@ -253,23 +378,23 @@ export function NurseVerifiedBadgePage() {
                           className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#145DA0]"
                         />
                         <span>
-                          I understand the ₹500 fee covers physical verification and practical assessment, and the Maruti Dreamkits Verified Badge is awarded only upon passing staff evaluation.
+                          I understand the ₹{feeAmount} fee covers physical verification and practical assessment, Admin must verify my payment evidence first, and the Verified Badge is awarded only upon passing staff evaluation.
                         </span>
                       </label>
 
                       <button
                         type="submit"
-                        disabled={busy || !policyAgreed}
+                        disabled={busy || !policyAgreed || transactionRef.trim().length < 3}
                         className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-50"
                       >
                         {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                        Pay ₹500 & Generate Receipt
+                        Submit ₹{feeAmount} Payment Evidence
                       </button>
                     </form>
                   )}
                 </SurfaceCard>
 
-                {/* Step 2: Slot Scheduler */}
+                {/* Step 2: Slot Scheduler (Strictly gated by Admin payment verification) */}
                 <SurfaceCard className="p-6">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
@@ -279,9 +404,11 @@ export function NurseVerifiedBadgePage() {
                     <StatusBadge status={badge?.assessment_status || 'Not Started'} />
                   </div>
 
-                  {badge?.payment_status !== 'Paid' ? (
+                  {!paymentVerified ? (
                     <p className="mt-3 text-sm text-slate-500">
-                      Complete Step 1 (₹500 payment) to unlock the Assessment Slot Scheduler.
+                      {paymentPending
+                        ? 'Waiting for Maruti Dreamkits Admin to verify your ₹' + feeAmount + ' payment evidence before slot booking unlocks.'
+                        : `Submit your ₹${feeAmount} payment evidence in Step 1 and await Admin verification to unlock the Assessment Slot Scheduler.`}
                     </p>
                   ) : (
                     <form onSubmit={(e) => void handleBookSlot(e)} className="mt-4 space-y-4">
@@ -333,7 +460,7 @@ export function NurseVerifiedBadgePage() {
                         </p>
                       </div>
 
-                      {badge.badge_status !== 'Verified' && (
+                      {badgeStatus !== 'Verified' && (
                         <button
                           type="submit"
                           disabled={busy}
@@ -383,28 +510,109 @@ export function NurseVerifiedBadgePage() {
 }
 
 export function NurseDutiesPage() {
-  const [offers, setOffers] = useState<any[]>([]);
+  const { meta } = useAuth();
+  const initialTab = (() => {
+    const q = new URLSearchParams(window.location.search).get('tab');
+    if (q === 'applications' || q === 'confirmed' || q === 'opportunities') return q;
+    return 'opportunities';
+  })() as 'opportunities' | 'applications' | 'confirmed';
+
+  const [mainTab, setMainTab] = useState<'opportunities' | 'applications' | 'confirmed'>(initialTab);
+  const [opportunities, setOpportunities] = useState<any[]>([]);
+  const [eligibleForMarketplace, setEligibleForMarketplace] = useState(true);
+  const [eligibilityMessage, setEligibilityMessage] = useState('');
+  const [entitlement, setEntitlement] = useState<any>(null);
+  const [applications, setApplications] = useState<any[]>([]);
+  const [appFilter, setAppFilter] = useState<string>('All');
+  const [careModeFilter, setCareModeFilter] = useState<string>('');
+  const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'new' | 'upcoming' | 'other'>('new');
+
+  // Inspect & Apply drawer/modal state
+  const [selectedOpp, setSelectedOpp] = useState<any>(null);
+  const [applyNote, setApplyNote] = useState('');
+  const [applyBusy, setApplyBusy] = useState(false);
+
+  // Respond / withdraw state
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(null);
+
+  const skillLabelMap = new Map<string, string>((meta?.skills || []).map((s) => [s.id, s.label]));
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest('/api/duties/my');
-      setOffers(res.offers || []);
+      const oppParams = new URLSearchParams();
+      if (careModeFilter) oppParams.set('careMode', careModeFilter);
+      if (searchText.trim()) oppParams.set('q', searchText.trim());
+
+      const [oppRes, appRes] = await Promise.all([
+        apiRequest(`/api/nurse/opportunities${oppParams.toString() ? `?${oppParams.toString()}` : ''}`),
+        apiRequest('/api/nurse/applications'),
+      ]);
+
+      setOpportunities(oppRes.opportunities || []);
+      setEligibleForMarketplace(Boolean(oppRes.eligibleForMarketplace));
+      setEligibilityMessage(oppRes.eligibilityMessage || '');
+      setEntitlement(oppRes.entitlement || appRes.entitlement || null);
+      setApplications(appRes.applications || appRes.offers || []);
     } catch (err: any) {
-      setNotice({ tone: 'error', text: err?.message || 'Unable to load duty offers.' });
+      setNotice({ tone: 'error', text: err?.message || 'Unable to load care opportunities and applications.' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [careModeFilter, searchText]);
 
   useEffect(() => {
-    void load();
+    const t = window.setTimeout(() => void load(), 150);
+    return () => window.clearTimeout(t);
   }, [load]);
+
+  const handleApply = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedOpp) return;
+    setApplyBusy(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest(`/api/nurse/opportunities/${selectedOpp.id}/apply`, {
+        method: 'POST',
+        body: { note: applyNote.trim() },
+      });
+      setSelectedOpp(null);
+      setApplyNote('');
+      setNotice({
+        tone: 'success',
+        text: res.message || 'Application submitted to Maruti Dreamkits Admin.',
+      });
+      setMainTab('applications');
+      await load();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to submit application.' });
+    } finally {
+      setApplyBusy(false);
+    }
+  };
+
+  const handleWithdraw = async (applicationId: number) => {
+    setBusyId(applicationId);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/nurse/applications/${applicationId}/withdraw`, {
+        method: 'POST',
+        body: { note: notes[applicationId] || '' },
+      });
+      setNotice({
+        tone: 'info',
+        text: 'Application withdrawn. Please note that withdrawn applications continue to count toward your monthly allowance.',
+      });
+      await load();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to withdraw application.' });
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleRespond = async (offerId: number, action: 'accept' | 'decline' | 'clarify') => {
     setBusyId(offerId);
@@ -415,7 +623,13 @@ export function NurseDutiesPage() {
         body: { action, note: notes[offerId] || '' },
       });
       await load();
-      setNotice({ tone: 'success', text: 'Your response has been sent to the Maruti Dreamkits Care Coordinator.' });
+      setNotice({
+        tone: 'success',
+        text:
+          action === 'accept'
+            ? 'Duty offer accepted! Maruti Dreamkits Admin will send final Assignment Confirmation shortly.'
+            : 'Your response has been shared with the Maruti Dreamkits Care Coordinator.',
+      });
     } catch (err: any) {
       setNotice({ tone: 'error', text: err?.message || 'Unable to submit response.' });
     } finally {
@@ -423,34 +637,87 @@ export function NurseDutiesPage() {
     }
   };
 
-  const filtered = offers.filter((o) => {
-    if (tab === 'new') return o.status === 'Pending' || o.status === 'Clarification Requested';
-    if (tab === 'upcoming') return o.status === 'Accepted' || o.status === 'Confirmed';
-    return o.status === 'Declined' || o.status === 'Withdrawn';
+  const APPLICATION_FILTER_TABS = [
+    'All',
+    'Submitted',
+    'Under Review',
+    'Shortlisted',
+    'Not Selected',
+    'Offers Received',
+    'Confirmed',
+  ] as const;
+
+  const filteredApplications = applications.filter((item) => {
+    if (appFilter === 'All') return true;
+    if (appFilter === 'Under Review') return item.status === 'Under Admin Review' || item.status === 'Under Review';
+    if (appFilter === 'Offers Received') return item.status === 'Duty Offer Received' || item.status === 'Offer Received';
+    if (appFilter === 'Confirmed') return item.status === 'Assignment Confirmed' || item.status === 'Confirmed';
+    return item.status === appFilter;
   });
+
+  const confirmedDuties = applications.filter((a) =>
+    ['Assignment Confirmed', 'Confirmed'].includes(a.status)
+  );
+
+  const offerPendingCount = applications.filter((a) =>
+    ['Duty Offer Received', 'Offer Received'].includes(a.status)
+  ).length;
 
   return (
     <WorkspaceShell>
       <div className="space-y-6">
         <SectionHeader
-          title="My Care Duties & Offers"
-          subtitle="Review home-care assignments matched to your approved skills and travel radius. Patient address & phone remain protected until Admin confirms final assignment."
+          title="Care Marketplace & My Applications"
+          subtitle="Discover suitable masked home-care opportunities, apply through Maruti Dreamkits Admin, and track offers and confirmed duties."
         />
+
+        {/* Monthly Entitlement & Marketplace Governance Banner */}
+        {entitlement && (
+          <SurfaceCard className="border-[#C5DFEE] bg-[#F0F7FC]/70 p-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-md border border-[#145DA0]/25 bg-white px-2.5 py-0.5 text-xs font-bold text-[#145DA0]">
+                    {entitlement.planName}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[#172B4D] tabular-nums">
+                    {entitlement.monthlyLimit < 0
+                      ? `${entitlement.usedThisMonth} submitted this month (Unlimited)`
+                      : `${entitlement.remainingThisMonth} of ${entitlement.monthlyLimit} monthly application${entitlement.monthlyLimit === 1 ? '' : 's'} remaining`}
+                  </span>
+                  <span className="text-xs text-[#4A5D75]">• Resets {entitlement.resetsOnLabel}</span>
+                </div>
+                <p className="text-xs text-[#4A5D75]">
+                  Browsing opportunities is free and unlimited. Every submitted application (including withdrawn or unselected ones) counts toward your monthly allowance in IST. An application is not a confirmed job, and plans never bypass verification or clinical eligibility.
+                </p>
+              </div>
+              {!entitlement.canApply && (
+                <span className="inline-flex shrink-0 items-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
+                  Monthly Limit Reached
+                </span>
+              )}
+            </div>
+          </SurfaceCard>
+        )}
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 
-        <div className="flex flex-wrap gap-2">
+        {/* Primary Workspace Tabs */}
+        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
           {[
-            { id: 'new', label: 'New Offers & Clarifications' },
-            { id: 'upcoming', label: 'Accepted & Confirmed Duties' },
-            { id: 'other', label: 'Declined / Closed' },
+            { id: 'opportunities', label: `Care Opportunities (${opportunities.length})` },
+            {
+              id: 'applications',
+              label: `My Applications & Offers (${applications.length})${offerPendingCount > 0 ? ` • ${offerPendingCount} Offer` : ''}`,
+            },
+            { id: 'confirmed', label: `Confirmed Duties (${confirmedDuties.length})` },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id as any)}
+              onClick={() => setMainTab(t.id as any)}
               className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
-                tab === t.id
+                mainTab === t.id
                   ? 'border-[#145DA0] bg-[#145DA0] text-white'
                   : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
               }`}
@@ -460,108 +727,467 @@ export function NurseDutiesPage() {
           ))}
         </div>
 
-        {loading ? (
-          <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading duties...
-          </div>
-        ) : filtered.length === 0 ? (
-          <SurfaceCard className="p-10 text-center">
-            <BriefcaseMedical className="mx-auto h-8 w-8 text-slate-300" />
-            <p className="mt-3 text-sm font-bold text-[#172B4D]">No duties in this view right now</p>
-            <p className="mt-1 text-xs text-[#4A5D75]">
-              Once your profile is Approved, Maruti Dreamkits care coordinators match and send suitable local duty offers here.
-            </p>
-          </SurfaceCard>
-        ) : (
+        {/* TAB 1: CARE OPPORTUNITIES */}
+        {mainTab === 'opportunities' && (
           <div className="space-y-4">
-            {filtered.map((offer) => (
-              <SurfaceCard key={offer.id} className="p-5">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#1BA39C]">{offer.duty_code}</span>
-                      <StatusBadge status={offer.status} />
-                      {offer.require_verified_badge === 1 && (
-                        <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                          <ShieldCheck className="h-3 w-3" /> Verified Badge Priority
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="mt-1.5 text-base font-bold text-[#172B4D]">{offer.title}</h3>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5D75]">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 text-[#145DA0]" />
-                        {offer.locality}, {offer.city}
-                        {offer.distance_km != null ? ` (~${offer.distance_km} km away)` : ''}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5 text-slate-400" />
-                        {offer.shift_type} • {offer.duration_days} days from {offer.start_date}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-left sm:text-right">
-                    <p className="font-mono text-lg font-bold text-[#172B4D] tabular-nums">
-                      ₹{offer.daily_payout}/day
-                    </p>
-                    <p className="text-xs text-slate-500">{offer.care_type}</p>
-                  </div>
-                </div>
-
-                {offer.care_notes && (
-                  <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-[#4A5D75]">
-                    {offer.care_notes}
-                  </p>
-                )}
-
-                {offer.admin_note && (
-                  <p className="mt-2 text-xs text-[#145DA0]">
-                    <strong>Coordinator Note:</strong> {offer.admin_note}
-                  </p>
-                )}
-
-                {offer.status === 'Pending' && (
-                  <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+            {!eligibleForMarketplace ? (
+              <InlineNotice tone="warning" title="Profile Approval Required for Care Marketplace">
+                {eligibilityMessage ||
+                  'Only nurses with an Approved profile can browse and apply for suitable care opportunities.'}
+              </InlineNotice>
+            ) : (
+              <>
+                {/* Search & Engagement Mode Filter */}
+                <SurfaceCard className="p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <input
                       type="text"
-                      value={notes[offer.id] || ''}
-                      onChange={(e) => setNotes((prev) => ({ ...prev, [offer.id]: e.target.value }))}
-                      placeholder="Optional note or clarification question for the coordinator..."
-                      className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                      value={searchText}
+                      onChange={(e) => setSearchText(e.target.value)}
+                      placeholder="Search by code, locality, city, care category..."
+                      className="h-10 rounded-lg border border-slate-300 px-3 text-sm sm:col-span-2"
                     />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === offer.id}
-                        onClick={() => void handleRespond(offer.id, 'accept')}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
-                      >
-                        <FileCheck2 className="h-3.5 w-3.5" /> Accept Offer
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === offer.id}
-                        onClick={() => void handleRespond(offer.id, 'clarify')}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#145DA0] bg-white px-4 text-xs font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" /> Request Clarification
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === offer.id}
-                        onClick={() => void handleRespond(offer.id, 'decline')}
-                        className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                      >
-                        Decline
-                      </button>
-                    </div>
+                    <select
+                      value={careModeFilter}
+                      onChange={(e) => setCareModeFilter(e.target.value)}
+                      className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="">All Duty Types & Modes</option>
+                      {(meta?.careModes || [
+                        'Visiting Nurse',
+                        'Day Duty',
+                        'Night Duty',
+                        '12-Hour Duty',
+                        '24-Hour Duty',
+                        'Live-in Care',
+                        'Short-term Recovery Care',
+                        'Long-term Home Care',
+                      ]).map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </SurfaceCard>
+
+                {loading ? (
+                  <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
+                    <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading eligible care opportunities...
+                  </div>
+                ) : opportunities.length === 0 ? (
+                  <SurfaceCard className="p-10 text-center">
+                    <BriefcaseMedical className="mx-auto h-8 w-8 text-slate-300" />
+                    <p className="mt-3 text-sm font-bold text-[#172B4D]">No eligible opportunities match right now</p>
+                    <p className="mt-1 text-xs text-[#4A5D75]">
+                      Only opportunities matching your approved profile, verified skills, and service area are displayed here. Check back soon or enable notifications.
+                    </p>
+                  </SurfaceCard>
+                ) : (
+                  <div className="space-y-4">
+                    {opportunities.map((opp) => (
+                      <SurfaceCard key={opp.id} className="p-5">
+                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-bold text-[#1BA39C]">{opp.duty_code}</span>
+                              <StatusBadge status={opp.status} />
+                              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-[#172B4D]">
+                                {opp.care_mode}
+                              </span>
+                              {opp.require_verified_badge && (
+                                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                  <ShieldCheck className="h-3 w-3" /> Verified Badge
+                                </span>
+                              )}
+                              {opp.application_status && <StatusBadge status={opp.application_status} />}
+                            </div>
+                            <h3 className="text-base font-bold text-[#172B4D]">{opp.title}</h3>
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5D75]">
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="h-3.5 w-3.5 text-[#145DA0]" />
+                                {opp.locality}, {opp.city}
+                                {opp.approx_distance_km != null ? ` (~${opp.approx_distance_km} km away)` : ''}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3.5 w-3.5 text-slate-400" />
+                                {opp.shift_type} • {opp.duty_frequency}
+                              </span>
+                              <span>
+                                Starts {opp.start_date} ({opp.duration_days} days)
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-left sm:text-right">
+                            <p className="font-mono text-base font-bold text-[#172B4D] tabular-nums">
+                              {opp.compensation_display}
+                            </p>
+                            <p className="text-xs text-slate-500">{opp.care_type}</p>
+                          </div>
+                        </div>
+
+                        {opp.required_skills?.length > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {opp.required_skills.map((sk: string) => (
+                              <span
+                                key={sk}
+                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-[#172B4D]"
+                              >
+                                {skillLabelMap.get(sk) || sk}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {opp.care_notes && (
+                          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-[#4A5D75]">
+                            {opp.care_notes}
+                          </p>
+                        )}
+
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                          <span className="text-[11px] text-slate-500">
+                            Patient & family identity masked • Managed exclusively by Maruti Dreamkits Admin
+                          </span>
+                          {opp.already_applied ? (
+                            <button
+                              type="button"
+                              onClick={() => setMainTab('applications')}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+                            >
+                              Track Application ({opp.application_status})
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOpp(opp);
+                                setApplyNote('');
+                              }}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                            >
+                              <FileCheck2 className="h-3.5 w-3.5" /> Inspect & Express Interest
+                            </button>
+                          )}
+                        </div>
+                      </SurfaceCard>
+                    ))}
                   </div>
                 )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: MY APPLICATIONS & DUTY OFFERS */}
+        {mainTab === 'applications' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-1.5">
+              {APPLICATION_FILTER_TABS.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setAppFilter(f)}
+                  className={`h-8 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                    appFilter === f
+                      ? 'border-[#1BA39C] bg-[#1BA39C] text-white'
+                      : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+
+            {loading ? (
+              <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
+                <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading applications...
+              </div>
+            ) : filteredApplications.length === 0 ? (
+              <SurfaceCard className="p-10 text-center">
+                <BriefcaseMedical className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-3 text-sm font-bold text-[#172B4D]">No applications in "{appFilter}"</p>
+                <p className="mt-1 text-xs text-[#4A5D75]">
+                  Browse eligible masked opportunities in the Care Opportunities tab to express interest.
+                </p>
               </SurfaceCard>
-            ))}
+            ) : (
+              <div className="space-y-4">
+                {filteredApplications.map((app) => {
+                  const canRespondOffer = ['Duty Offer Received', 'Offer Received'].includes(app.status);
+                  const canWithdraw = [
+                    'Submitted',
+                    'Under Admin Review',
+                    'Under Review',
+                    'Shortlisted',
+                    'Duty Offer Received',
+                    'Offer Received',
+                    'Accepted',
+                  ].includes(app.status);
+
+                  return (
+                    <SurfaceCard key={app.id} className="p-5">
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-[#1BA39C]">{app.duty_code}</span>
+                            <StatusBadge status={app.status} />
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                              {app.care_mode || app.shift_type}
+                            </span>
+                          </div>
+                          <h3 className="mt-1.5 text-base font-bold text-[#172B4D]">{app.title}</h3>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5D75]">
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5 text-[#145DA0]" />
+                              {app.locality}, {app.city}
+                              {app.distance_km != null ? ` (~${app.distance_km} km away)` : ''}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3.5 w-3.5 text-slate-400" />
+                              {app.shift_type} • {app.duration_days} days from {app.start_date}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[11px] text-slate-500">
+                            Submitted: {new Date(app.submitted_at || app.created_at).toLocaleString()} • Last Updated:{' '}
+                            {new Date(app.updated_at).toLocaleString()}
+                          </p>
+                        </div>
+                        <div className="text-left sm:text-right">
+                          <p className="font-mono text-base font-bold text-[#172B4D] tabular-nums">
+                            {app.compensation_display}
+                          </p>
+                          <p className="text-xs text-slate-500">{app.care_type}</p>
+                        </div>
+                      </div>
+
+                      {app.nurse_note && (
+                        <p className="mt-2.5 text-xs text-[#4A5D75]">
+                          <strong>Your Note:</strong> {app.nurse_note}
+                        </p>
+                      )}
+
+                      {app.admin_note && (
+                        <p className="mt-2 rounded-lg border border-blue-100 bg-[#F0F7FC] px-3 py-2 text-xs text-[#145DA0]">
+                          <strong>Maruti Dreamkits Coordinator Remarks:</strong> {app.admin_note}
+                        </p>
+                      )}
+
+                      {(canRespondOffer || canWithdraw) && (
+                        <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+                          <input
+                            type="text"
+                            value={notes[app.id] || ''}
+                            onChange={(e) => setNotes((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                            placeholder={
+                              canRespondOffer
+                                ? 'Optional note or clarification question for Maruti Dreamkits Coordinator...'
+                                : 'Optional reason if withdrawing application...'
+                            }
+                            className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            {canRespondOffer && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyId === app.id}
+                                  onClick={() => void handleRespond(app.id, 'accept')}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
+                                >
+                                  <FileCheck2 className="h-3.5 w-3.5" /> Accept Duty Offer
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === app.id}
+                                  onClick={() => void handleRespond(app.id, 'clarify')}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#145DA0] bg-white px-4 text-xs font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5" /> Request Clarification
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === app.id}
+                                  onClick={() => void handleRespond(app.id, 'decline')}
+                                  className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                >
+                                  Decline Offer
+                                </button>
+                              </>
+                            )}
+                            {canWithdraw && (
+                              <button
+                                type="button"
+                                disabled={busyId === app.id}
+                                onClick={() => void handleWithdraw(app.id)}
+                                className="inline-flex h-9 items-center rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                              >
+                                Withdraw Application
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </SurfaceCard>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: CONFIRMED DUTIES */}
+        {mainTab === 'confirmed' && (
+          <div className="space-y-4">
+            {confirmedDuties.length === 0 ? (
+              <SurfaceCard className="p-10 text-center">
+                <Calendar className="mx-auto h-8 w-8 text-slate-300" />
+                <p className="mt-3 text-sm font-bold text-[#172B4D]">No confirmed home-care assignments yet</p>
+                <p className="mt-1 text-xs text-[#4A5D75]">
+                  Once you accept a Duty Offer and Maruti Dreamkits Admin issues final confirmation, your active assignment schedule appears here.
+                </p>
+              </SurfaceCard>
+            ) : (
+              confirmedDuties.map((duty) => (
+                <SurfaceCard key={duty.id} className="border-emerald-200 p-5">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#1BA39C]">{duty.duty_code}</span>
+                        <StatusBadge status={duty.status} />
+                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                          {duty.care_mode}
+                        </span>
+                      </div>
+                      <h3 className="mt-1.5 text-base font-bold text-[#172B4D]">{duty.title}</h3>
+                      <p className="mt-1 text-xs text-[#4A5D75]">
+                        {duty.locality}, {duty.city} • {duty.shift_type} • Starts {duty.start_date} ({duty.duration_days}{' '}
+                        days)
+                      </p>
+                    </div>
+                    <p className="font-mono text-base font-bold text-[#172B4D] tabular-nums">
+                      {duty.compensation_display}
+                    </p>
+                  </div>
+                  {duty.admin_note && (
+                    <p className="mt-3 rounded-lg bg-emerald-50/70 p-3 text-xs text-emerald-900">
+                      <strong>Coordinator Confirmation Brief:</strong> {duty.admin_note}
+                    </p>
+                  )}
+                </SurfaceCard>
+              ))
+            )}
           </div>
         )}
       </div>
+
+      {/* Inspect & Apply Modal */}
+      {selectedOpp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="font-mono text-xs font-bold text-[#1BA39C]">{selectedOpp.duty_code}</span>
+                <h3 className="mt-0.5 text-lg font-bold text-[#172B4D]">{selectedOpp.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOpp(null)}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
+              <div>
+                <p className="text-slate-500">General Locality</p>
+                <p className="font-semibold text-[#172B4D]">
+                  {selectedOpp.locality}, {selectedOpp.city}
+                  {selectedOpp.approx_distance_km != null ? ` (~${selectedOpp.approx_distance_km} km)` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Care Mode & Frequency</p>
+                <p className="font-semibold text-[#172B4D]">
+                  {selectedOpp.care_mode} • {selectedOpp.duty_frequency}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Shift & Start Date</p>
+                <p className="font-semibold text-[#172B4D]">
+                  {selectedOpp.shift_type} • {selectedOpp.start_date} ({selectedOpp.duration_days}d)
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">Approx. Compensation</p>
+                <p className="font-mono font-bold text-[#172B4D]">{selectedOpp.compensation_display}</p>
+              </div>
+            </div>
+
+            {selectedOpp.care_notes && (
+              <div className="mt-3 rounded-lg border border-slate-200 p-3 text-xs text-[#4A5D75]">
+                <p className="font-bold text-[#172B4D]">General Care Requirements (Masked)</p>
+                <p className="mt-1 leading-relaxed">{selectedOpp.care_notes}</p>
+              </div>
+            )}
+
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <strong>Important Marketplace Notice:</strong> Submitting an application expresses your interest to Maruti Dreamkits Admin and is <strong>not</strong> a confirmed assignment. Family identity and residential address remain protected.
+              {entitlement && entitlement.monthlyLimit >= 0 && (
+                <span className="mt-1 block">
+                  This submission uses <strong>1</strong> of your{' '}
+                  <strong>
+                    {entitlement.remainingThisMonth}/{entitlement.monthlyLimit}
+                  </strong>{' '}
+                  remaining monthly application{entitlement.monthlyLimit === 1 ? '' : 's'} ({entitlement.planName}, resets{' '}
+                  {entitlement.resetsOnLabel}), even if you later withdraw.
+                </span>
+              )}
+            </div>
+
+            <form onSubmit={(e) => void handleApply(e)} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
+                  Optional Note to Maruti Dreamkits Coordinator
+                </label>
+                <textarea
+                  rows={3}
+                  value={applyNote}
+                  onChange={(e) => setApplyNote(e.target.value)}
+                  placeholder="Share relevant experience, earliest availability, or commute notes..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {entitlement && !entitlement.canApply ? (
+                <InlineNotice tone="warning" title="Monthly Application Allowance Reached">
+                  You have used {entitlement.usedThisMonth}/{entitlement.monthlyLimit} application(s) on {entitlement.planName} for {entitlement.currentMonthIst} (IST). Your allowance resets on {entitlement.resetsOnLabel}.
+                </InlineNotice>
+              ) : (
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOpp(null)}
+                    className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={applyBusy}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-xs font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                  >
+                    {applyBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Submit Application
+                  </button>
+                </div>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </WorkspaceShell>
   );
 }

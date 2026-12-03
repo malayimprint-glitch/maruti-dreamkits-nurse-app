@@ -36,15 +36,19 @@ import NotFound from '@/pages/not-found';
 
 function ProtectedRoute({
   component: Component,
-  role,
+  roles,
 }: {
   component: ComponentType;
-  role: 'nurse' | 'admin';
+  roles: ('nurse' | 'admin' | 'clinical_reviewer')[];
 }) {
   const { user } = useAuth();
   if (!user) return <Redirect to="/login" />;
-  if (user.role !== role) {
-    return <Redirect to={user.role === 'admin' ? '/admin/dashboard' : '/nurse/dashboard'} />;
+  if (!roles.includes(user.role)) {
+    return (
+      <Redirect
+        to={user.role === 'admin' || user.role === 'clinical_reviewer' ? '/admin/dashboard' : '/nurse/dashboard'}
+      />
+    );
   }
   return <Component />;
 }
@@ -60,24 +64,24 @@ function AppRoutes() {
       <Route path="/login" component={LoginPage} />
 
       {/* Nurse Portal Routes */}
-      <Route path="/nurse/dashboard">{() => <ProtectedRoute role="nurse" component={NurseDashboardPage} />}</Route>
-      <Route path="/nurse/profile">{() => <ProtectedRoute role="nurse" component={NurseProfilePage} />}</Route>
-      <Route path="/nurse/documents">{() => <ProtectedRoute role="nurse" component={NurseDocumentsPage} />}</Route>
-      <Route path="/nurse/police-verification">{() => <ProtectedRoute role="nurse" component={NursePolicePage} />}</Route>
-      <Route path="/nurse/screening">{() => <ProtectedRoute role="nurse" component={NurseScreeningPage} />}</Route>
-      <Route path="/nurse/review-submit">{() => <ProtectedRoute role="nurse" component={NurseReviewSubmitPage} />}</Route>
-      <Route path="/nurse/verified-badge">{() => <ProtectedRoute role="nurse" component={NurseVerifiedBadgePage} />}</Route>
-      <Route path="/nurse/duties">{() => <ProtectedRoute role="nurse" component={NurseDutiesPage} />}</Route>
-      <Route path="/nurse/community">{() => <ProtectedRoute role="nurse" component={NurseCommunityPage} />}</Route>
-      <Route path="/nurse/notifications">{() => <ProtectedRoute role="nurse" component={NurseNotificationsPage} />}</Route>
-      <Route path="/nurse/help">{() => <ProtectedRoute role="nurse" component={NurseHelpPage} />}</Route>
+      <Route path="/nurse/dashboard">{() => <ProtectedRoute roles={['nurse']} component={NurseDashboardPage} />}</Route>
+      <Route path="/nurse/profile">{() => <ProtectedRoute roles={['nurse']} component={NurseProfilePage} />}</Route>
+      <Route path="/nurse/documents">{() => <ProtectedRoute roles={['nurse']} component={NurseDocumentsPage} />}</Route>
+      <Route path="/nurse/police-verification">{() => <ProtectedRoute roles={['nurse']} component={NursePolicePage} />}</Route>
+      <Route path="/nurse/screening">{() => <ProtectedRoute roles={['nurse']} component={NurseScreeningPage} />}</Route>
+      <Route path="/nurse/review-submit">{() => <ProtectedRoute roles={['nurse']} component={NurseReviewSubmitPage} />}</Route>
+      <Route path="/nurse/verified-badge">{() => <ProtectedRoute roles={['nurse']} component={NurseVerifiedBadgePage} />}</Route>
+      <Route path="/nurse/duties">{() => <ProtectedRoute roles={['nurse']} component={NurseDutiesPage} />}</Route>
+      <Route path="/nurse/community">{() => <ProtectedRoute roles={['nurse']} component={NurseCommunityPage} />}</Route>
+      <Route path="/nurse/notifications">{() => <ProtectedRoute roles={['nurse']} component={NurseNotificationsPage} />}</Route>
+      <Route path="/nurse/help">{() => <ProtectedRoute roles={['nurse']} component={NurseHelpPage} />}</Route>
 
-      {/* Admin Portal Routes */}
-      <Route path="/admin/dashboard">{() => <ProtectedRoute role="admin" component={AdminDashboardPage} />}</Route>
-      <Route path="/admin/applications">{() => <ProtectedRoute role="admin" component={AdminApplicationsPage} />}</Route>
-      <Route path="/admin/applications/:userId">{() => <ProtectedRoute role="admin" component={AdminApplicationDetailPage} />}</Route>
-      <Route path="/admin/duties">{() => <ProtectedRoute role="admin" component={AdminDutiesPage} />}</Route>
-      <Route path="/admin/community">{() => <ProtectedRoute role="admin" component={NurseCommunityPage} />}</Route>
+      {/* Admin & Clinical Reviewer Portal Routes */}
+      <Route path="/admin/dashboard">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminDashboardPage} />}</Route>
+      <Route path="/admin/applications">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationsPage} />}</Route>
+      <Route path="/admin/applications/:userId">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationDetailPage} />}</Route>
+      <Route path="/admin/duties">{() => <ProtectedRoute roles={['admin']} component={AdminDutiesPage} />}</Route>
+      <Route path="/admin/community">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={NurseCommunityPage} />}</Route>
 
       <Route component={NotFound} />
     </Switch>

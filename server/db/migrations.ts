@@ -1,0 +1,1472 @@
+import crypto from 'crypto';
+import { db } from './connection';
+import { hashPasswordSync } from '../utils/helpers';
+
+export interface MigrationRecord {
+  id: string;
+  description: string;
+  run: () => void;
+}
+
+function getTableColumns(tableName: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${tableName})`).all() as { name: string }[];
+  return new Set(rows.map((r) => r.name));
+}
+
+function tableExists(tableName: string): boolean {
+  const row = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(tableName) as { name: string } | undefined;
+  return Boolean(row);
+}
+
+const MIGRATIONS: MigrationRecord[] = [
+  {
+    id: '001_initial_schema',
+    description: 'Create core Maruti Dreamkits Nurse Portal tables if not present',
+    run: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          role TEXT NOT NULL CHECK(role IN ('nurse', 'admin', 'clinical_reviewer')),
+          full_name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE,
+          mobile TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          is_verified_otp INTEGER NOT NULL DEFAULT 0,
+          is_active INTEGER NOT NULL DEFAULT 1,
+          last_login_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          expires_at TEXT NOT NULL,
+          last_seen_at TEXT DEFAULT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS otp_codes (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          email TEXT NOT NULL,
+          mobile TEXT NOT NULL,
+          code_hash TEXT NOT NULL,
+          expires_at TEXT NOT NULL,
+          consumed INTEGER NOT NULL DEFAULT 0,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS nurse_profiles (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL UNIQUE,
+          application_id TEXT UNIQUE,
+          application_status TEXT NOT NULL DEFAULT 'Draft'
+            CHECK(application_status IN ('Draft', 'Incomplete', 'Submitted', 'Under Review', 'Correction Required', 'Approved', 'Rejected', 'Suspended')),
+          verification_status TEXT NOT NULL DEFAULT 'Not Started'
+            CHECK(verification_status IN ('Not Started', 'Pending', 'In Progress', 'Verified', 'Issue Found', 'Expired')),
+          correction_reason TEXT DEFAULT '',
+          admin_decision_reason TEXT DEFAULT '',
+          credentials_locked INTEGER NOT NULL DEFAULT 0,
+
+          photo_file_name TEXT DEFAULT '',
+          photo_mime TEXT DEFAULT '',
+          dob TEXT DEFAULT '',
+          gender TEXT DEFAULT '',
+          emergency_contact_name TEXT DEFAULT '',
+          emergency_contact_phone TEXT DEFAULT '',
+          current_address TEXT DEFAULT '',
+          permanent_address TEXT DEFAULT '',
+          locality TEXT DEFAULT '',
+          city TEXT DEFAULT '',
+          state TEXT DEFAULT '',
+          pincode TEXT DEFAULT '',
+          lat REAL DEFAULT NULL,
+          lng REAL DEFAULT NULL,
+          languages_json TEXT NOT NULL DEFAULT '[]',
+
+          qualification TEXT DEFAULT '',
+          institution TEXT DEFAULT '',
+          graduation_year TEXT DEFAULT '',
+          council_name TEXT DEFAULT '',
+          registration_number TEXT DEFAULT '',
+          registration_expiry TEXT DEFAULT '',
+          experience_years REAL DEFAULT 0,
+          current_employer TEXT DEFAULT '',
+          clinical_summary TEXT DEFAULT '',
+
+          skills_json TEXT NOT NULL DEFAULT '[]',
+          preferred_services_json TEXT NOT NULL DEFAULT '[]',
+          high_risk_acknowledged INTEGER NOT NULL DEFAULT 0,
+
+          availability_type TEXT DEFAULT 'Full-time',
+          shift_preferences_json TEXT NOT NULL DEFAULT '[]',
+          travel_radius_km INTEGER NOT NULL DEFAULT 10,
+          service_area_notes TEXT DEFAULT '',
+          available_from TEXT DEFAULT '',
+
+          health_declaration INTEGER NOT NULL DEFAULT 0,
+          conduct_declaration INTEGER NOT NULL DEFAULT 0,
+          authenticity_declaration INTEGER NOT NULL DEFAULT 0,
+          privacy_declaration INTEGER NOT NULL DEFAULT 0,
+
+          submitted_at TEXT DEFAULT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS nurse_references (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          ref_name TEXT NOT NULL,
+          designation TEXT NOT NULL,
+          organization TEXT NOT NULL,
+          phone TEXT NOT NULL,
+          relationship TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS nurse_documents (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          doc_type TEXT NOT NULL,
+          original_name TEXT NOT NULL,
+          stored_name TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          file_size INTEGER NOT NULL,
+          expiry_date TEXT DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'Pending'
+            CHECK(status IN ('Uploaded', 'Pending', 'In Progress', 'Verified', 'Rejected', 'Issue Found', 'Expired')),
+          verification_status TEXT NOT NULL DEFAULT 'Pending'
+            CHECK(verification_status IN ('Not Started', 'Pending', 'In Progress', 'Verified', 'Issue Found', 'Expired')),
+          admin_comment TEXT DEFAULT '',
+          ai_ocr_json TEXT DEFAULT NULL,
+          uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS police_verifications (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL UNIQUE,
+          reference_id TEXT UNIQUE,
+          consent_given INTEGER NOT NULL DEFAULT 0,
+          current_address TEXT DEFAULT '',
+          permanent_address TEXT DEFAULT '',
+          previous_address TEXT DEFAULT '',
+          residence_duration TEXT DEFAULT '',
+          police_station TEXT DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'Not Started'
+            CHECK(status IN ('Not Started', 'Consent Submitted', 'Initiated', 'Pending Clearance', 'Verified', 'Failed')),
+          verification_status TEXT NOT NULL DEFAULT 'Not Started'
+            CHECK(verification_status IN ('Not Started', 'Pending', 'In Progress', 'Verified', 'Issue Found', 'Expired')),
+          admin_internal_notes TEXT DEFAULT '',
+          submitted_at TEXT DEFAULT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_screenings (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL UNIQUE,
+          answers_json TEXT NOT NULL DEFAULT '{}',
+          mcq_score INTEGER DEFAULT NULL,
+          knowledge_score INTEGER DEFAULT NULL,
+          safety_rating TEXT DEFAULT '',
+          communication_rating TEXT DEFAULT '',
+          risk_level TEXT DEFAULT 'Pending',
+          risk_flags_json TEXT NOT NULL DEFAULT '[]',
+          admin_brief TEXT DEFAULT '',
+          completed_at TEXT DEFAULT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS badge_applications (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL UNIQUE,
+          payment_status TEXT NOT NULL DEFAULT 'Not Paid'
+            CHECK(payment_status IN ('Not Paid', 'Paid')),
+          fee_amount INTEGER NOT NULL DEFAULT 500,
+          receipt_number TEXT DEFAULT '',
+          payment_method TEXT DEFAULT '',
+          paid_at TEXT DEFAULT NULL,
+          slot_date TEXT DEFAULT '',
+          slot_time TEXT DEFAULT '',
+          assessment_centre TEXT DEFAULT '',
+          assessment_mode TEXT DEFAULT 'In-Person Centre Visit',
+          assessment_status TEXT NOT NULL DEFAULT 'Not Started'
+            CHECK(assessment_status IN ('Not Started', 'Slot Booked', 'Completed - Passed', 'Completed - Retest Needed', 'Failed')),
+          score_knowledge INTEGER DEFAULT NULL,
+          score_practical INTEGER DEFAULT NULL,
+          score_communication INTEGER DEFAULT NULL,
+          score_safety INTEGER DEFAULT NULL,
+          assessor_name TEXT DEFAULT '',
+          assessor_notes TEXT DEFAULT '',
+          badge_status TEXT NOT NULL DEFAULT 'Not Applied'
+            CHECK(badge_status IN ('Not Applied', 'In Progress', 'Verified', 'Revoked', 'Expired')),
+          verification_level TEXT DEFAULT 'Standard Home Care',
+          approved_services_json TEXT NOT NULL DEFAULT '[]',
+          badge_issued_at TEXT DEFAULT NULL,
+          badge_expires_at TEXT DEFAULT NULL,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS duties (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          duty_code TEXT NOT NULL UNIQUE,
+          title TEXT NOT NULL,
+          care_type TEXT NOT NULL,
+          locality TEXT NOT NULL,
+          city TEXT NOT NULL,
+          lat REAL DEFAULT NULL,
+          lng REAL DEFAULT NULL,
+          shift_type TEXT NOT NULL,
+          start_date TEXT NOT NULL,
+          duration_days INTEGER NOT NULL DEFAULT 7,
+          daily_payout INTEGER NOT NULL DEFAULT 1200,
+          required_skills_json TEXT NOT NULL DEFAULT '[]',
+          require_verified_badge INTEGER NOT NULL DEFAULT 0,
+          care_notes TEXT DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'Open'
+            CHECK(status IN ('Open', 'Offered', 'Assigned', 'Completed', 'Cancelled')),
+          assigned_nurse_id INTEGER DEFAULT NULL,
+          created_by INTEGER NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (assigned_nurse_id) REFERENCES users(id) ON DELETE SET NULL,
+          FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS duty_offers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          duty_id INTEGER NOT NULL,
+          nurse_id INTEGER NOT NULL,
+          distance_km REAL DEFAULT NULL,
+          ai_match_score INTEGER DEFAULT NULL,
+          ai_match_reason TEXT DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'Offer Received'
+            CHECK(status IN (
+              'Submitted', 'Under Review', 'Shortlisted', 'Not Selected', 'Withdrawn',
+              'Offer Received', 'Accepted', 'Declined', 'Assignment Confirmed',
+              'Pending', 'Clarification Requested', 'Confirmed'
+            )),
+          nurse_note TEXT DEFAULT '',
+          admin_note TEXT DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(duty_id, nurse_id),
+          FOREIGN KEY (duty_id) REFERENCES duties(id) ON DELETE CASCADE,
+          FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS community_posts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          author_first_name TEXT NOT NULL,
+          author_city TEXT NOT NULL,
+          category TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          likes_count INTEGER NOT NULL DEFAULT 0,
+          moderation_status TEXT NOT NULL DEFAULT 'Approved',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS community_likes (
+          post_id INTEGER NOT NULL,
+          user_id INTEGER NOT NULL,
+          PRIMARY KEY (post_id, user_id),
+          FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS community_comments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          post_id INTEGER NOT NULL,
+          user_id INTEGER NOT NULL,
+          author_first_name TEXT NOT NULL,
+          author_city TEXT NOT NULL,
+          body TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS notifications (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          message TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'info',
+          link TEXT DEFAULT '/nurse/dashboard',
+          is_read INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS support_messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          subject TEXT NOT NULL,
+          category TEXT NOT NULL,
+          message TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'Open',
+          admin_reply TEXT DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS audit_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          actor_id INTEGER DEFAULT NULL,
+          actor_name TEXT NOT NULL,
+          actor_role TEXT NOT NULL,
+          target_nurse_id INTEGER DEFAULT NULL,
+          action TEXT NOT NULL,
+          reason TEXT DEFAULT '',
+          metadata_json TEXT DEFAULT '{}',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL,
+          FOREIGN KEY (target_nurse_id) REFERENCES users(id) ON DELETE SET NULL
+        );
+      `);
+    },
+  },
+  {
+    id: '002_roles_standardized_statuses_and_fks',
+    description:
+      'Safely upgrade existing tables to support clinical_reviewer role, standardized Profile/Verification/Application statuses, session/OTP hardening, and audit_logs FKs while preserving all records',
+    run: () => {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          // 1. Upgrade users table if clinical_reviewer CHECK or is_active/last_login_at missing
+          const usersCols = getTableColumns('users');
+          const usersSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'")
+            .get() as { sql: string } | undefined;
+          const needsUsersRebuild =
+            !usersCols.has('is_active') ||
+            !usersCols.has('last_login_at') ||
+            !(usersSqlRow?.sql || '').includes('clinical_reviewer');
+
+          if (needsUsersRebuild) {
+            db.exec(`
+              CREATE TABLE users_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL CHECK(role IN ('nurse', 'admin', 'clinical_reviewer')),
+                full_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                mobile TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                is_verified_otp INTEGER NOT NULL DEFAULT 0,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                last_login_at TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+              );
+            `);
+            const isActiveExpr = usersCols.has('is_active') ? 'is_active' : '1';
+            const lastLoginExpr = usersCols.has('last_login_at') ? 'last_login_at' : 'NULL';
+            db.exec(`
+              INSERT INTO users_new (id, role, full_name, email, mobile, password_hash, is_verified_otp, is_active, last_login_at, created_at)
+              SELECT id, role, full_name, email, mobile, password_hash, is_verified_otp, ${isActiveExpr}, ${lastLoginExpr}, created_at
+              FROM users;
+              DROP TABLE users;
+              ALTER TABLE users_new RENAME TO users;
+            `);
+          }
+
+          // 2. Upgrade sessions & otp_codes
+          const sessionCols = getTableColumns('sessions');
+          if (!sessionCols.has('last_seen_at')) {
+            db.exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT DEFAULT NULL;');
+          }
+          const otpCols = getTableColumns('otp_codes');
+          if (!otpCols.has('attempts')) {
+            db.exec('ALTER TABLE otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;');
+          }
+
+          // 3. Upgrade nurse_profiles for all 8 Profile statuses + verification_status
+          const profileCols = getTableColumns('nurse_profiles');
+          const profileSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='nurse_profiles'")
+            .get() as { sql: string } | undefined;
+          const needsProfileRebuild =
+            !profileCols.has('verification_status') ||
+            !(profileSqlRow?.sql || '').includes("'Incomplete'") ||
+            !(profileSqlRow?.sql || '').includes("'Submitted'");
+
+          if (needsProfileRebuild) {
+            db.exec(`
+              CREATE TABLE nurse_profiles_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL UNIQUE,
+                application_id TEXT UNIQUE,
+                application_status TEXT NOT NULL DEFAULT 'Draft'
+                  CHECK(application_status IN ('Draft', 'Incomplete', 'Submitted', 'Under Review', 'Correction Required', 'Approved', 'Rejected', 'Suspended')),
+                verification_status TEXT NOT NULL DEFAULT 'Not Started'
+                  CHECK(verification_status IN ('Not Started', 'Pending', 'In Progress', 'Verified', 'Issue Found', 'Expired')),
+                correction_reason TEXT DEFAULT '',
+                admin_decision_reason TEXT DEFAULT '',
+                credentials_locked INTEGER NOT NULL DEFAULT 0,
+
+                photo_file_name TEXT DEFAULT '',
+                photo_mime TEXT DEFAULT '',
+                dob TEXT DEFAULT '',
+                gender TEXT DEFAULT '',
+                emergency_contact_name TEXT DEFAULT '',
+                emergency_contact_phone TEXT DEFAULT '',
+                current_address TEXT DEFAULT '',
+                permanent_address TEXT DEFAULT '',
+                locality TEXT DEFAULT '',
+                city TEXT DEFAULT '',
+                state TEXT DEFAULT '',
+                pincode TEXT DEFAULT '',
+                lat REAL DEFAULT NULL,
+                lng REAL DEFAULT NULL,
+                languages_json TEXT NOT NULL DEFAULT '[]',
+
+                qualification TEXT DEFAULT '',
+                institution TEXT DEFAULT '',
+                graduation_year TEXT DEFAULT '',
+                council_name TEXT DEFAULT '',
+                registration_number TEXT DEFAULT '',
+                registration_expiry TEXT DEFAULT '',
+                experience_years REAL DEFAULT 0,
+                current_employer TEXT DEFAULT '',
+                clinical_summary TEXT DEFAULT '',
+
+                skills_json TEXT NOT NULL DEFAULT '[]',
+                preferred_services_json TEXT NOT NULL DEFAULT '[]',
+                high_risk_acknowledged INTEGER NOT NULL DEFAULT 0,
+
+                availability_type TEXT DEFAULT 'Full-time',
+                shift_preferences_json TEXT NOT NULL DEFAULT '[]',
+                travel_radius_km INTEGER NOT NULL DEFAULT 10,
+                service_area_notes TEXT DEFAULT '',
+                available_from TEXT DEFAULT '',
+
+                health_declaration INTEGER NOT NULL DEFAULT 0,
+                conduct_declaration INTEGER NOT NULL DEFAULT 0,
+                authenticity_declaration INTEGER NOT NULL DEFAULT 0,
+                privacy_declaration INTEGER NOT NULL DEFAULT 0,
+
+                submitted_at TEXT DEFAULT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+              );
+            `);
+            const verifExpr = profileCols.has('verification_status')
+              ? 'verification_status'
+              : `CASE
+                   WHEN application_status = 'Approved' THEN 'Verified'
+                   WHEN application_status = 'Correction Required' THEN 'Issue Found'
+                   WHEN application_status IN ('Under Review', 'Submitted') THEN 'In Progress'
+                   ELSE 'Not Started'
+                 END`;
+
+            db.exec(`
+              INSERT INTO nurse_profiles_new (
+                id, user_id, application_id, application_status, verification_status,
+                correction_reason, admin_decision_reason, credentials_locked,
+                photo_file_name, photo_mime, dob, gender, emergency_contact_name, emergency_contact_phone,
+                current_address, permanent_address, locality, city, state, pincode, lat, lng, languages_json,
+                qualification, institution, graduation_year, council_name, registration_number, registration_expiry,
+                experience_years, current_employer, clinical_summary,
+                skills_json, preferred_services_json, high_risk_acknowledged,
+                availability_type, shift_preferences_json, travel_radius_km, service_area_notes, available_from,
+                health_declaration, conduct_declaration, authenticity_declaration, privacy_declaration,
+                submitted_at, updated_at
+              )
+              SELECT
+                id, user_id, application_id, application_status, ${verifExpr},
+                correction_reason, admin_decision_reason, credentials_locked,
+                photo_file_name, photo_mime, dob, gender, emergency_contact_name, emergency_contact_phone,
+                current_address, permanent_address, locality, city, state, pincode, lat, lng, languages_json,
+                qualification, institution, graduation_year, council_name, registration_number, registration_expiry,
+                experience_years, current_employer, clinical_summary,
+                skills_json, preferred_services_json, high_risk_acknowledged,
+                availability_type, shift_preferences_json, travel_radius_km, service_area_notes, available_from,
+                health_declaration, conduct_declaration, authenticity_declaration, privacy_declaration,
+                submitted_at, updated_at
+              FROM nurse_profiles;
+              DROP TABLE nurse_profiles;
+              ALTER TABLE nurse_profiles_new RENAME TO nurse_profiles;
+            `);
+          }
+
+          // 4. Upgrade nurse_documents for standardized verification_status
+          const docCols = getTableColumns('nurse_documents');
+          const docSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='nurse_documents'")
+            .get() as { sql: string } | undefined;
+          const needsDocsRebuild =
+            !docCols.has('verification_status') || !(docSqlRow?.sql || '').includes("'Issue Found'");
+
+          if (needsDocsRebuild) {
+            db.exec(`
+              CREATE TABLE nurse_documents_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                doc_type TEXT NOT NULL,
+                original_name TEXT NOT NULL,
+                stored_name TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                expiry_date TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Pending'
+                  CHECK(status IN ('Uploaded', 'Pending', 'In Progress', 'Verified', 'Rejected', 'Issue Found', 'Expired')),
+                verification_status TEXT NOT NULL DEFAULT 'Pending'
+                  CHECK(verification_status IN ('Not Started', 'Pending', 'In Progress', 'Verified', 'Issue Found', 'Expired')),
+                admin_comment TEXT DEFAULT '',
+                ai_ocr_json TEXT DEFAULT NULL,
+                uploaded_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+              );
+            `);
+            const docVerifExpr = docCols.has('verification_status')
+              ? 'verification_status'
+              : `CASE
+                   WHEN status = 'Verified' THEN 'Verified'
+                   WHEN status = 'Expired' THEN 'Expired'
+                   WHEN status IN ('Rejected', 'Issue Found') THEN 'Issue Found'
+                   WHEN status = 'In Progress' THEN 'In Progress'
+                   ELSE 'Pending'
+                 END`;
+            db.exec(`
+              INSERT INTO nurse_documents_new (
+                id, user_id, doc_type, original_name, stored_name, mime_type, file_size,
+                expiry_date, status, verification_status, admin_comment, ai_ocr_json, uploaded_at, updated_at
+              )
+              SELECT
+                id, user_id, doc_type, original_name, stored_name, mime_type, file_size,
+                expiry_date, status, ${docVerifExpr}, admin_comment, ai_ocr_json, uploaded_at, updated_at
+              FROM nurse_documents;
+              DROP TABLE nurse_documents;
+              ALTER TABLE nurse_documents_new RENAME TO nurse_documents;
+            `);
+          }
+
+          // 5. Upgrade police_verifications with standardized verification_status
+          const policeCols = getTableColumns('police_verifications');
+          if (!policeCols.has('verification_status')) {
+            db.exec(`
+              ALTER TABLE police_verifications
+              ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'Not Started';
+              UPDATE police_verifications
+              SET verification_status = CASE
+                WHEN status = 'Verified' THEN 'Verified'
+                WHEN status = 'Failed' THEN 'Issue Found'
+                WHEN status IN ('Initiated', 'Pending Clearance') THEN 'In Progress'
+                WHEN status = 'Consent Submitted' THEN 'Pending'
+                ELSE 'Not Started'
+              END;
+            `);
+          }
+
+          // 6. Upgrade duty_offers to standardized Application statuses & migrate legacy statuses cleanly
+          const offersSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='duty_offers'")
+            .get() as { sql: string } | undefined;
+          if (!(offersSqlRow?.sql || '').includes("'Assignment Confirmed'")) {
+            db.exec(`
+              CREATE TABLE duty_offers_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                duty_id INTEGER NOT NULL,
+                nurse_id INTEGER NOT NULL,
+                distance_km REAL DEFAULT NULL,
+                ai_match_score INTEGER DEFAULT NULL,
+                ai_match_reason TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Offer Received'
+                  CHECK(status IN (
+                    'Submitted', 'Under Review', 'Shortlisted', 'Not Selected', 'Withdrawn',
+                    'Offer Received', 'Accepted', 'Declined', 'Assignment Confirmed',
+                    'Pending', 'Clarification Requested', 'Confirmed'
+                  )),
+                nurse_note TEXT DEFAULT '',
+                admin_note TEXT DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(duty_id, nurse_id),
+                FOREIGN KEY (duty_id) REFERENCES duties(id) ON DELETE CASCADE,
+                FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE
+              );
+              INSERT INTO duty_offers_new (
+                id, duty_id, nurse_id, distance_km, ai_match_score, ai_match_reason,
+                status, nurse_note, admin_note, created_at, updated_at
+              )
+              SELECT
+                id, duty_id, nurse_id, distance_km, ai_match_score, ai_match_reason,
+                CASE
+                  WHEN status = 'Pending' THEN 'Offer Received'
+                  WHEN status = 'Confirmed' THEN 'Assignment Confirmed'
+                  ELSE status
+                END,
+                nurse_note, admin_note, created_at, updated_at
+              FROM duty_offers;
+              DROP TABLE duty_offers;
+              ALTER TABLE duty_offers_new RENAME TO duty_offers;
+            `);
+          }
+
+          // 7. Upgrade audit_logs to add proper foreign keys (ON DELETE SET NULL)
+          const auditSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='audit_logs'")
+            .get() as { sql: string } | undefined;
+          if (!(auditSqlRow?.sql || '').includes('FOREIGN KEY')) {
+            db.exec(`
+              CREATE TABLE audit_logs_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_id INTEGER DEFAULT NULL,
+                actor_name TEXT NOT NULL,
+                actor_role TEXT NOT NULL,
+                target_nurse_id INTEGER DEFAULT NULL,
+                action TEXT NOT NULL,
+                reason TEXT DEFAULT '',
+                metadata_json TEXT DEFAULT '{}',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (target_nurse_id) REFERENCES users(id) ON DELETE SET NULL
+              );
+              INSERT INTO audit_logs_new (id, actor_id, actor_name, actor_role, target_nurse_id, action, reason, metadata_json, created_at)
+              SELECT
+                a.id,
+                CASE WHEN a.actor_id IN (SELECT id FROM users) THEN a.actor_id ELSE NULL END,
+                a.actor_name,
+                a.actor_role,
+                CASE WHEN a.target_nurse_id IN (SELECT id FROM users) THEN a.target_nurse_id ELSE NULL END,
+                a.action,
+                a.reason,
+                a.metadata_json,
+                a.created_at
+              FROM audit_logs a;
+              DROP TABLE audit_logs;
+              ALTER TABLE audit_logs_new RENAME TO audit_logs;
+            `);
+          }
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 002: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
+  {
+    id: '003_indexes_and_clinical_reviewer',
+    description: 'Create performance indexes on core tables and ensure default sample Clinical Reviewer exists',
+    run: () => {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_users_role_active ON users(role, is_active);
+        CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+        CREATE INDEX IF NOT EXISTS idx_otp_email_consumed ON otp_codes(email, consumed);
+        CREATE INDEX IF NOT EXISTS idx_profiles_status ON nurse_profiles(application_status);
+        CREATE INDEX IF NOT EXISTS idx_profiles_verification ON nurse_profiles(verification_status);
+        CREATE INDEX IF NOT EXISTS idx_profiles_city ON nurse_profiles(city);
+        CREATE INDEX IF NOT EXISTS idx_documents_user_type ON nurse_documents(user_id, doc_type);
+        CREATE INDEX IF NOT EXISTS idx_documents_verif_status ON nurse_documents(verification_status);
+        CREATE INDEX IF NOT EXISTS idx_police_status ON police_verifications(status);
+        CREATE INDEX IF NOT EXISTS idx_badge_status ON badge_applications(badge_status, assessment_status);
+        CREATE INDEX IF NOT EXISTS idx_duties_status ON duties(status, city);
+        CREATE INDEX IF NOT EXISTS idx_duty_offers_nurse_status ON duty_offers(nurse_id, status);
+        CREATE INDEX IF NOT EXISTS idx_duty_offers_duty_status ON duty_offers(duty_id, status);
+        CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read);
+        CREATE INDEX IF NOT EXISTS idx_audit_target_created ON audit_logs(target_nurse_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+      `);
+
+      // Seed a sample Clinical Reviewer account if none exists yet (uses random unreachable password hash; preview login or Admin password reset can activate)
+      if (tableExists('users')) {
+        const reviewerExists = (
+          db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'clinical_reviewer'").get() as { c: number }
+        ).c;
+        if (reviewerExists === 0) {
+          const unusableHash = hashPasswordSync(crypto.randomBytes(24).toString('hex'));
+          db.prepare(
+            `INSERT OR IGNORE INTO users (role, full_name, email, mobile, password_hash, is_verified_otp, is_active)
+             VALUES ('clinical_reviewer', 'Sr. Madhuri Joshi (RN)', 'madhuri.reviewer@marutidreamkits.in', '9822011490', ?, 1, 1)`
+          ).run(unusableHash);
+        }
+      }
+    },
+  },
+  {
+    id: '004_enhanced_onboarding_skills_badge_and_risk_rules',
+    description:
+      'Add structured nurse_skills, document_versions re-upload history, 6-status police verification, screening reviewer fields, 10-status badge workflow with payment verification, platform_settings, and risk-based verification_rules',
+    run: () => {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          // 1. Extend nurse_profiles with personal/professional/work-preference/re-review/clinical-recommendation fields
+          const profileCols = getTableColumns('nurse_profiles');
+          const addProfileCol = (name: string, ddl: string) => {
+            if (!profileCols.has(name)) {
+              db.exec(`ALTER TABLE nurse_profiles ADD COLUMN ${name} ${ddl};`);
+            }
+          };
+          addProfileCol('preferred_language', "TEXT DEFAULT 'English'");
+          addProfileCol('previous_employment', "TEXT DEFAULT ''");
+          addProfileCol('care_engagement_mode', "TEXT DEFAULT 'Both'");
+          addProfileCol('duty_duration_preference', "TEXT DEFAULT 'Both'");
+          addProfileCol('preferred_working_days_json', `TEXT NOT NULL DEFAULT '["Mon","Tue","Wed","Thu","Fri","Sat"]'`);
+          addProfileCol('expected_compensation_daily', 'INTEGER DEFAULT NULL');
+          addProfileCol('expected_compensation_monthly', 'INTEGER DEFAULT NULL');
+          addProfileCol('re_review_required', 'INTEGER NOT NULL DEFAULT 0');
+          addProfileCol('re_review_reason', "TEXT DEFAULT ''");
+          addProfileCol('clinical_recommendation', "TEXT DEFAULT 'Pending'");
+          addProfileCol('clinical_recommendation_notes', "TEXT DEFAULT ''");
+          addProfileCol('clinical_reviewed_by', 'INTEGER DEFAULT NULL');
+          addProfileCol('clinical_reviewed_at', 'TEXT DEFAULT NULL');
+          addProfileCol('subscription_status', "TEXT DEFAULT 'Standard Free Portal'");
+
+          // 2. Create normalized nurse_skills table & backfill from nurse_profiles.skills_json
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS nurse_skills (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL,
+              skill_id TEXT NOT NULL,
+              self_declared_level TEXT NOT NULL DEFAULT 'Intermediate',
+              experience_duration TEXT DEFAULT '',
+              cases_handled TEXT DEFAULT '',
+              supporting_evidence TEXT DEFAULT '',
+              assessment_status TEXT NOT NULL DEFAULT 'Self-Declared'
+                CHECK(assessment_status IN ('Self-Declared', 'Under Clinical Review', 'Competent', 'Training Recommended', 'Not Competent')),
+              reviewer_remarks TEXT DEFAULT '',
+              reviewed_by INTEGER DEFAULT NULL,
+              reviewed_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              UNIQUE(user_id, skill_id),
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          const existingProfiles = db
+            .prepare('SELECT user_id, skills_json, experience_years, application_status FROM nurse_profiles')
+            .all() as { user_id: number; skills_json: string; experience_years: number; application_status: string }[];
+          const upsertSkill = db.prepare(`
+            INSERT OR IGNORE INTO nurse_skills (
+              user_id, skill_id, self_declared_level, experience_duration, assessment_status
+            ) VALUES (?, ?, ?, ?, ?)
+          `);
+          for (const p of existingProfiles) {
+            let parsed: { id: string; level?: string }[] = [];
+            try {
+              parsed = JSON.parse(p.skills_json || '[]');
+            } catch {
+              parsed = [];
+            }
+            for (const s of parsed) {
+              if (!s?.id) continue;
+              const expDur = p.experience_years ? `${p.experience_years} yrs` : '';
+              upsertSkill.run(p.user_id, s.id, s.level || 'Intermediate', expDur, 'Self-Declared');
+            }
+          }
+
+          // 3. Extend nurse_documents with file_reference & create document_versions table
+          const docCols = getTableColumns('nurse_documents');
+          if (!docCols.has('file_reference')) {
+            db.exec("ALTER TABLE nurse_documents ADD COLUMN file_reference TEXT DEFAULT '';");
+          }
+          db.exec(`
+            UPDATE nurse_documents
+            SET file_reference = 'MDK-DOC-' || (10000 + id)
+            WHERE file_reference IS NULL OR file_reference = '';
+
+            CREATE TABLE IF NOT EXISTS document_versions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              document_id INTEGER NOT NULL,
+              user_id INTEGER NOT NULL,
+              doc_type TEXT NOT NULL,
+              file_reference TEXT DEFAULT '',
+              original_name TEXT NOT NULL,
+              stored_name TEXT NOT NULL,
+              mime_type TEXT NOT NULL,
+              file_size INTEGER NOT NULL,
+              expiry_date TEXT DEFAULT '',
+              previous_status TEXT NOT NULL DEFAULT 'Pending',
+              previous_admin_comment TEXT DEFAULT '',
+              uploaded_at TEXT NOT NULL,
+              replaced_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (document_id) REFERENCES nurse_documents(id) ON DELETE CASCADE,
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+          `);
+
+          // 4. Rebuild police_verifications for 6 standardized statuses + consent_date, supporting_evidence, reviewer_remarks
+          const policeCols = getTableColumns('police_verifications');
+          const policeSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='police_verifications'")
+            .get() as { sql: string } | undefined;
+          const needsPoliceRebuild =
+            !policeCols.has('reviewer_remarks') ||
+            !(policeSqlRow?.sql || '').includes('Additional Information Required');
+
+          if (needsPoliceRebuild) {
+            db.exec(`
+              CREATE TABLE police_verifications_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL UNIQUE,
+                reference_id TEXT UNIQUE,
+                consent_given INTEGER NOT NULL DEFAULT 0,
+                consent_date TEXT DEFAULT NULL,
+                current_address TEXT DEFAULT '',
+                permanent_address TEXT DEFAULT '',
+                previous_address TEXT DEFAULT '',
+                residence_duration TEXT DEFAULT '',
+                police_station TEXT DEFAULT '',
+                supporting_evidence TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Not Started'
+                  CHECK(status IN ('Not Started', 'Consent Submitted', 'In Progress', 'Verified', 'Issue Found', 'Additional Information Required')),
+                verification_status TEXT NOT NULL DEFAULT 'Not Started'
+                  CHECK(verification_status IN ('Not Started', 'Pending', 'In Progress', 'Verified', 'Issue Found', 'Expired')),
+                reviewer_remarks TEXT DEFAULT '',
+                admin_internal_notes TEXT DEFAULT '',
+                submitted_at TEXT DEFAULT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+              );
+            `);
+            const consentDateExpr = policeCols.has('consent_date') ? 'consent_date' : 'submitted_at';
+            const supportEvExpr = policeCols.has('supporting_evidence') ? 'supporting_evidence' : "''";
+            const reviewerRemExpr = policeCols.has('reviewer_remarks') ? 'reviewer_remarks' : "''";
+            db.exec(`
+              INSERT INTO police_verifications_new (
+                id, user_id, reference_id, consent_given, consent_date,
+                current_address, permanent_address, previous_address, residence_duration, police_station,
+                supporting_evidence, status, verification_status, reviewer_remarks, admin_internal_notes,
+                submitted_at, updated_at
+              )
+              SELECT
+                id, user_id, reference_id, consent_given, ${consentDateExpr},
+                current_address, permanent_address, previous_address, residence_duration, police_station,
+                ${supportEvExpr},
+                CASE
+                  WHEN status IN ('Initiated', 'Pending Clearance') THEN 'In Progress'
+                  WHEN status = 'Failed' THEN 'Issue Found'
+                  WHEN status IN ('Not Started', 'Consent Submitted', 'In Progress', 'Verified', 'Issue Found', 'Additional Information Required') THEN status
+                  ELSE 'Not Started'
+                END,
+                CASE
+                  WHEN status = 'Verified' THEN 'Verified'
+                  WHEN status IN ('Failed', 'Issue Found', 'Additional Information Required') THEN 'Issue Found'
+                  WHEN status IN ('Initiated', 'Pending Clearance', 'In Progress') THEN 'In Progress'
+                  WHEN status = 'Consent Submitted' THEN 'Pending'
+                  ELSE 'Not Started'
+                END,
+                ${reviewerRemExpr},
+                admin_internal_notes,
+                submitted_at,
+                updated_at
+              FROM police_verifications;
+              DROP TABLE police_verifications;
+              ALTER TABLE police_verifications_new RENAME TO police_verifications;
+            `);
+          }
+
+          // 5. Extend ai_screenings with knowledge gaps & human reviewer fields
+          const screenCols = getTableColumns('ai_screenings');
+          const addScreenCol = (name: string, ddl: string) => {
+            if (!screenCols.has(name)) {
+              db.exec(`ALTER TABLE ai_screenings ADD COLUMN ${name} ${ddl};`);
+            }
+          };
+          addScreenCol('knowledge_gaps_json', "TEXT NOT NULL DEFAULT '[]'");
+          addScreenCol('reviewer_status', "TEXT NOT NULL DEFAULT 'Pending Human Review'");
+          addScreenCol('reviewer_remarks', "TEXT DEFAULT ''");
+          addScreenCol('further_action_required', "TEXT DEFAULT ''");
+          addScreenCol('reviewed_by', 'INTEGER DEFAULT NULL');
+          addScreenCol('reviewed_at', 'TEXT DEFAULT NULL');
+
+          // 6. Rebuild badge_applications for 10 standardized badge statuses + payment verification workflow
+          const badgeCols = getTableColumns('badge_applications');
+          const badgeSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='badge_applications'")
+            .get() as { sql: string } | undefined;
+          const needsBadgeRebuild =
+            !badgeCols.has('payment_verified') ||
+            !(badgeSqlRow?.sql || '').includes('Assessment Booking Required');
+
+          if (needsBadgeRebuild) {
+            db.exec(`
+              CREATE TABLE badge_applications_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL UNIQUE,
+                payment_status TEXT NOT NULL DEFAULT 'Not Paid'
+                  CHECK(payment_status IN ('Not Paid', 'Pending Verification', 'Paid', 'Rejected')),
+                fee_amount INTEGER NOT NULL DEFAULT 500,
+                validity_days INTEGER NOT NULL DEFAULT 365,
+                receipt_number TEXT DEFAULT '',
+                transaction_ref TEXT DEFAULT '',
+                payment_method TEXT DEFAULT '',
+                receipt_file_name TEXT DEFAULT '',
+                receipt_original_name TEXT DEFAULT '',
+                receipt_mime TEXT DEFAULT '',
+                paid_at TEXT DEFAULT NULL,
+                payment_verified INTEGER NOT NULL DEFAULT 0,
+                payment_verified_by INTEGER DEFAULT NULL,
+                payment_verified_at TEXT DEFAULT NULL,
+                payment_rejection_reason TEXT DEFAULT '',
+                slot_date TEXT DEFAULT '',
+                slot_time TEXT DEFAULT '',
+                assessment_centre TEXT DEFAULT '',
+                assessment_mode TEXT DEFAULT 'In-Person Centre Visit',
+                assessment_status TEXT NOT NULL DEFAULT 'Not Started'
+                  CHECK(assessment_status IN ('Not Started', 'Slot Booked', 'Under Assessment', 'Completed - Passed', 'Completed - Retest Needed', 'Failed')),
+                score_knowledge INTEGER DEFAULT NULL,
+                score_practical INTEGER DEFAULT NULL,
+                score_communication INTEGER DEFAULT NULL,
+                score_safety INTEGER DEFAULT NULL,
+                assessor_name TEXT DEFAULT '',
+                assessor_notes TEXT DEFAULT '',
+                badge_status TEXT NOT NULL DEFAULT 'Not Available'
+                  CHECK(badge_status IN (
+                    'Not Available', 'Available', 'Payment Pending',
+                    'Assessment Booking Required', 'Assessment Scheduled',
+                    'Under Assessment', 'Verified', 'Not Approved', 'Expired', 'Suspended'
+                  )),
+                verification_level TEXT DEFAULT 'Standard Home Care',
+                approved_services_json TEXT NOT NULL DEFAULT '[]',
+                badge_issued_at TEXT DEFAULT NULL,
+                badge_expires_at TEXT DEFAULT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (payment_verified_by) REFERENCES users(id) ON DELETE SET NULL
+              );
+            `);
+            db.exec(`
+              INSERT INTO badge_applications_new (
+                id, user_id, payment_status, fee_amount, validity_days,
+                receipt_number, transaction_ref, payment_method, paid_at,
+                payment_verified, payment_verified_at,
+                slot_date, slot_time, assessment_centre, assessment_mode, assessment_status,
+                score_knowledge, score_practical, score_communication, score_safety,
+                assessor_name, assessor_notes, badge_status, verification_level, approved_services_json,
+                badge_issued_at, badge_expires_at, updated_at
+              )
+              SELECT
+                b.id, b.user_id, b.payment_status, b.fee_amount, 365,
+                b.receipt_number, b.receipt_number, b.payment_method, b.paid_at,
+                CASE WHEN b.payment_status = 'Paid' THEN 1 ELSE 0 END,
+                CASE WHEN b.payment_status = 'Paid' THEN COALESCE(b.paid_at, datetime('now')) ELSE NULL END,
+                b.slot_date, b.slot_time, b.assessment_centre, b.assessment_mode, b.assessment_status,
+                b.score_knowledge, b.score_practical, b.score_communication, b.score_safety,
+                b.assessor_name, b.assessor_notes,
+                CASE
+                  WHEN b.badge_status = 'Verified' THEN 'Verified'
+                  WHEN b.badge_status = 'Expired' THEN 'Expired'
+                  WHEN b.badge_status = 'Revoked' THEN 'Suspended'
+                  WHEN b.badge_status = 'In Progress' AND COALESCE(b.slot_date, '') != '' THEN 'Assessment Scheduled'
+                  WHEN b.badge_status = 'In Progress' AND b.payment_status = 'Paid' THEN 'Assessment Booking Required'
+                  WHEN b.badge_status = 'In Progress' THEN 'Payment Pending'
+                  WHEN b.badge_status IN ('Not Available', 'Available', 'Payment Pending', 'Assessment Booking Required', 'Assessment Scheduled', 'Under Assessment', 'Not Approved', 'Suspended') THEN b.badge_status
+                  WHEN (SELECT p.application_status FROM nurse_profiles p WHERE p.user_id = b.user_id) = 'Approved' THEN 'Available'
+                  ELSE 'Not Available'
+                END,
+                b.verification_level, b.approved_services_json,
+                b.badge_issued_at, b.badge_expires_at, b.updated_at
+              FROM badge_applications b;
+              DROP TABLE badge_applications;
+              ALTER TABLE badge_applications_new RENAME TO badge_applications;
+            `);
+          }
+
+          // 7. Create platform_settings table (configurable fee & validity)
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS platform_settings (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL,
+              updated_by INTEGER DEFAULT NULL,
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+            INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('verified_badge_fee_inr', '500');
+            INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('verified_badge_validity_days', '365');
+          `);
+
+          // 8. Create risk-based verification_rules table & seed sensible defaults
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS verification_rules (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              entity_type TEXT NOT NULL CHECK(entity_type IN ('skill', 'duty_category')),
+              entity_key TEXT NOT NULL,
+              display_name TEXT NOT NULL,
+              risk_level TEXT NOT NULL DEFAULT 'Low' CHECK(risk_level IN ('Low', 'Medium', 'High')),
+              requires_verified_badge INTEGER NOT NULL DEFAULT 0,
+              min_qualification TEXT DEFAULT 'Any',
+              min_experience_years REAL NOT NULL DEFAULT 0,
+              requires_skill_evidence INTEGER NOT NULL DEFAULT 0,
+              requires_competency_assessment INTEGER NOT NULL DEFAULT 0,
+              requires_council_registration INTEGER NOT NULL DEFAULT 0,
+              requires_police_verified INTEGER NOT NULL DEFAULT 0,
+              notes TEXT DEFAULT '',
+              updated_by INTEGER DEFAULT NULL,
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              UNIQUE(entity_type, entity_key),
+              FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          const defaultRules: Array<[string, string, string, string, number, string, number, number, number, number, number, string]> = [
+            ['skill', 'general_patient_care', 'General Patient Care', 'Low', 0, 'Any', 0, 0, 0, 0, 0, 'Standard baseline approval sufficient; Verified Badge optional.'],
+            ['skill', 'elderly_care', 'Elderly Care', 'Low', 0, 'Any', 0, 0, 0, 0, 0, 'Standard baseline approval sufficient; Verified Badge optional.'],
+            ['skill', 'bedridden_care', 'Bedridden Patient Care', 'Low', 0, 'Any', 0.5, 0, 0, 0, 0, 'Safe positioning and hygiene orientation recommended.'],
+            ['skill', 'vital_signs', 'Vital Signs Monitoring', 'Low', 0, 'Any', 0, 0, 0, 0, 0, 'Baseline vitals monitoring covered in safety screening.'],
+            ['skill', 'nebulisation', 'Nebulisation', 'Medium', 0, 'ANM / GNM / B.Sc.', 1, 0, 0, 0, 0, 'Requires medication dosage and respiratory escalation awareness.'],
+            ['skill', 'wound_dressing', 'Wound and Dressing Care', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 0, 'Sterile technique verification recommended before complex dressings.'],
+            ['skill', 'post_surgical', 'Post-operative Care', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 0, 'Experience in post-operative recovery ward or supervised home care.'],
+            ['skill', 'stroke_recovery', 'Stroke Recovery Care', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 0, 'Aspiration prevention and mobility safety checks required.'],
+            ['skill', 'physiotherapy_assist', 'Physiotherapy Assistance', 'Low', 0, 'Any', 0.5, 0, 0, 0, 0, 'Assisting family/patient with prescribed physiotherapy exercises.'],
+            ['skill', 'swallow_therapy_assist', 'Swallow Therapy Assistance', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 0, 'Requires dysphagia precaution training and aspiration monitoring.'],
+            ['skill', 'palliative_care', 'Palliative Care', 'Medium', 0, 'GNM / B.Sc.', 1, 0, 0, 0, 0, 'Empathy, comfort care, and escalation protocol review.'],
+            ['skill', 'paediatric_care', 'Paediatric Care', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 1, 'Police verification and paediatric handling experience advised.'],
+            ['skill', 'dementia_care', 'Dementia Care', 'Medium', 0, 'Any', 1, 0, 0, 0, 1, 'Patience, wandering safety, and verified background check advised.'],
+            ['skill', 'peg_tube_feeding', 'PEG Tube Feeding', 'High', 0, 'GNM / B.Sc.', 2, 1, 1, 1, 1, 'High-risk clinical care: requires nursing registration, skill evidence, and Clinical Reviewer competency sign-off (Verified Badge alone is not a substitute).'],
+            ['skill', 'ryles_tube', 'Ryles Tube Care', 'High', 0, 'GNM / B.Sc.', 2, 1, 1, 1, 1, 'High-risk enteral feeding: requires clinical competency confirmation and registration check.'],
+            ['skill', 'tracheostomy_care', 'Tracheostomy Care', 'High', 0, 'GNM / B.Sc.', 2, 1, 1, 1, 1, 'High-risk airway management: requires verified nursing qualification, documented ICU/ward experience, and practical competency assessment.'],
+            ['skill', 'catheter_care', 'Urinary Catheter Care', 'High', 0, 'GNM / B.Sc.', 1, 1, 1, 1, 0, 'Sterile catheter maintenance and CAUTI prevention competency required.'],
+            ['skill', 'oxygen_therapy', 'Oxygen Therapy', 'High', 0, 'GNM / B.Sc.', 1, 1, 1, 1, 0, 'SpO2 monitoring, cylinder/concentrator safety, and emergency escalation competency required.'],
+            ['duty_category', 'General & Elderly Home Care', 'General & Elderly Home Care', 'Low', 0, 'Any', 0, 0, 0, 0, 0, 'Approved nurse profile eligible; Verified Badge optional.'],
+            ['duty_category', 'Post-Surgical Recovery', 'Post-Surgical Recovery', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 0, 'Verified wound/post-op competency recommended.'],
+            ['duty_category', 'Palliative Care', 'Palliative Care', 'Medium', 0, 'GNM / B.Sc.', 1, 0, 0, 0, 1, 'Background clearance and compassionate care screening advised.'],
+            ['duty_category', 'High-Acuity / Airway & Tube Care', 'High-Acuity / Airway & Tube Care', 'High', 0, 'GNM / B.Sc.', 2, 1, 1, 1, 1, 'Mandatory clinical competency sign-off and nursing council registration required; Verified Badge does not replace mandatory clinical checks.'],
+            ['duty_category', 'Paediatric & Dementia Care', 'Paediatric & Dementia Care', 'Medium', 0, 'GNM / B.Sc.', 1, 1, 0, 0, 1, 'Police verification and relevant care evidence recommended.'],
+          ];
+          const insertRule = db.prepare(`
+            INSERT OR IGNORE INTO verification_rules (
+              entity_type, entity_key, display_name, risk_level, requires_verified_badge,
+              min_qualification, min_experience_years, requires_skill_evidence,
+              requires_competency_assessment, requires_council_registration, requires_police_verified, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const r of defaultRules) {
+            insertRule.run(...r);
+          }
+
+          // 9. Performance indexes for new tables
+          db.exec(`
+            CREATE INDEX IF NOT EXISTS idx_nurse_skills_user ON nurse_skills(user_id);
+            CREATE INDEX IF NOT EXISTS idx_nurse_skills_status ON nurse_skills(assessment_status);
+            CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions(document_id, replaced_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_verification_rules_type ON verification_rules(entity_type, risk_level);
+            CREATE INDEX IF NOT EXISTS idx_police_status_v2 ON police_verifications(status);
+            CREATE INDEX IF NOT EXISTS idx_badge_status_v2 ON badge_applications(badge_status, payment_verified);
+          `);
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 004: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
+  {
+    id: '005_marketplace_applications_and_subscriptions',
+    description:
+      'Add marketplace opportunity metadata & protected Admin-only family fields, standardize 9 application statuses, add configurable subscription plans & nurse subscriptions, and create atomic IST monthly application quota ledger',
+    run: () => {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          // 1. Extend duties with marketplace fields and strictly Admin-only private family fields
+          const dutyCols = getTableColumns('duties');
+          const addDutyCol = (name: string, ddl: string) => {
+            if (!dutyCols.has(name)) {
+              db.exec(`ALTER TABLE duties ADD COLUMN ${name} ${ddl};`);
+            }
+          };
+
+          addDutyCol('care_mode', "TEXT NOT NULL DEFAULT '12-Hour Duty'");
+          addDutyCol('duty_frequency', "TEXT NOT NULL DEFAULT 'Continuous 12-Hour Shift'");
+          addDutyCol('show_compensation', 'INTEGER NOT NULL DEFAULT 1');
+          addDutyCol('min_qualification', "TEXT NOT NULL DEFAULT 'Any'");
+          addDutyCol('min_experience_years', 'REAL NOT NULL DEFAULT 0');
+          addDutyCol('require_police_verified', 'INTEGER NOT NULL DEFAULT 0');
+          addDutyCol('require_council_registration', 'INTEGER NOT NULL DEFAULT 0');
+          // Admin-only protected family/patient metadata (MUST NEVER be returned to nurse endpoints)
+          addDutyCol('family_contact_name', "TEXT DEFAULT ''");
+          addDutyCol('family_phone', "TEXT DEFAULT ''");
+          addDutyCol('exact_address', "TEXT DEFAULT ''");
+          addDutyCol('patient_private_notes', "TEXT DEFAULT ''");
+
+          // Normalize care_mode & duty_frequency on existing duties based on shift_type
+          db.exec(`
+            UPDATE duties
+            SET
+              care_mode = CASE
+                WHEN lower(shift_type) LIKE '%24%' OR lower(shift_type) LIKE '%live%' THEN 'Live-in Care'
+                WHEN lower(shift_type) LIKE '%night%' THEN 'Night Duty'
+                WHEN lower(shift_type) LIKE '%visit%' THEN 'Visiting Nurse'
+                WHEN duration_days >= 30 THEN 'Long-term Home Care'
+                WHEN duration_days <= 14 THEN 'Short-term Recovery Care'
+                ELSE '12-Hour Duty'
+              END,
+              duty_frequency = CASE
+                WHEN lower(shift_type) LIKE '%24%' THEN 'Continuous 24-Hour Shift'
+                WHEN lower(shift_type) LIKE '%visit%' THEN 'Daily Visits'
+                WHEN duration_days >= 30 THEN 'Long-term Home Care (1+ month)'
+                ELSE 'Continuous 12-Hour Shift'
+              END
+            WHERE care_mode = '12-Hour Duty';
+          `);
+
+          // 2. Rebuild duty_offers to enforce the 9 canonical marketplace statuses and track application metadata
+          const offerCols = getTableColumns('duty_offers');
+          const offerSqlRow = db
+            .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='duty_offers'")
+            .get() as { sql: string } | undefined;
+          const needsOfferRebuild =
+            !offerCols.has('source') ||
+            !(offerSqlRow?.sql || '').includes('Under Admin Review') ||
+            !(offerSqlRow?.sql || '').includes('Duty Offer Received');
+
+          if (needsOfferRebuild) {
+            db.exec(`
+              CREATE TABLE duty_offers_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                duty_id INTEGER NOT NULL,
+                nurse_id INTEGER NOT NULL,
+                source TEXT NOT NULL DEFAULT 'admin_offer'
+                  CHECK(source IN ('nurse_application', 'admin_offer')),
+                status TEXT NOT NULL DEFAULT 'Submitted'
+                  CHECK(status IN (
+                    'Submitted',
+                    'Under Admin Review',
+                    'Shortlisted',
+                    'Not Selected',
+                    'Withdrawn',
+                    'Duty Offer Received',
+                    'Accepted',
+                    'Declined',
+                    'Assignment Confirmed'
+                  )),
+                distance_km REAL DEFAULT NULL,
+                ai_match_score INTEGER DEFAULT NULL,
+                ai_match_reason TEXT DEFAULT '',
+                nurse_note TEXT DEFAULT '',
+                admin_note TEXT DEFAULT '',
+                eligibility_snapshot_json TEXT NOT NULL DEFAULT '{}',
+                submitted_at TEXT NOT NULL DEFAULT (datetime('now')),
+                submitted_month_ist TEXT DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                UNIQUE(duty_id, nurse_id),
+                FOREIGN KEY (duty_id) REFERENCES duties(id) ON DELETE CASCADE,
+                FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE
+              );
+            `);
+            db.exec(`
+              INSERT INTO duty_offers_new (
+                id, duty_id, nurse_id, source, status, distance_km, ai_match_score, ai_match_reason,
+                nurse_note, admin_note, eligibility_snapshot_json, submitted_at, submitted_month_ist,
+                created_at, updated_at
+              )
+              SELECT
+                id, duty_id, nurse_id,
+                CASE WHEN status IN ('Submitted', 'Under Review', 'Shortlisted') THEN 'nurse_application' ELSE 'admin_offer' END,
+                CASE
+                  WHEN status = 'Under Review' THEN 'Under Admin Review'
+                  WHEN status IN ('Offer Received', 'Pending', 'Clarification Requested') THEN 'Duty Offer Received'
+                  WHEN status = 'Confirmed' THEN 'Assignment Confirmed'
+                  WHEN status IN ('Submitted', 'Under Admin Review', 'Shortlisted', 'Not Selected', 'Withdrawn', 'Duty Offer Received', 'Accepted', 'Declined', 'Assignment Confirmed') THEN status
+                  ELSE 'Duty Offer Received'
+                END,
+                distance_km, ai_match_score, ai_match_reason,
+                nurse_note, admin_note, '{}',
+                COALESCE(created_at, datetime('now')),
+                strftime('%Y-%m', COALESCE(created_at, datetime('now'))),
+                created_at, updated_at
+              FROM duty_offers;
+              DROP TABLE duty_offers;
+              ALTER TABLE duty_offers_new RENAME TO duty_offers;
+            `);
+          }
+
+          // 3. Create configurable subscription_plans table (NO payment collection in this phase)
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS subscription_plans (
+              code TEXT PRIMARY KEY CHECK(code IN ('free', 'pro')),
+              name TEXT NOT NULL,
+              monthly_price_inr INTEGER NOT NULL DEFAULT 0,
+              monthly_application_limit INTEGER NOT NULL DEFAULT 1,
+              expanded_opportunity_access INTEGER NOT NULL DEFAULT 0,
+              priority_alerts INTEGER NOT NULL DEFAULT 0,
+              description TEXT NOT NULL DEFAULT '',
+              features_json TEXT NOT NULL DEFAULT '[]',
+              is_active INTEGER NOT NULL DEFAULT 1,
+              updated_by INTEGER DEFAULT NULL,
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          db.prepare(
+            `INSERT OR IGNORE INTO subscription_plans (
+              code, name, monthly_price_inr, monthly_application_limit,
+              expanded_opportunity_access, priority_alerts, description, features_json, is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`
+          ).run(
+            'free',
+            'Nurse Free',
+            0,
+            1,
+            0,
+            0,
+            'Default free plan for all registered nurses. Includes full profile, verification, browsing eligible masked care opportunities, and 1 submitted opportunity application per calendar month (IST).',
+            JSON.stringify([
+              'Create and manage professional nursing profile',
+              'Upload documents & complete screening',
+              'Browse eligible masked care opportunities',
+              '1 submitted opportunity application per calendar month (IST)',
+              'Track application status & receive Maruti Dreamkits Admin notifications',
+            ])
+          );
+
+          db.prepare(
+            `INSERT OR IGNORE INTO subscription_plans (
+              code, name, monthly_price_inr, monthly_application_limit,
+              expanded_opportunity_access, priority_alerts, description, features_json, is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`
+          ).run(
+            'pro',
+            'Nurse Pro',
+            299,
+            15,
+            1,
+            1,
+            'Future-ready configurable plan for higher monthly opportunity application allowance. Subscription never guarantees assignment and never bypasses verification or clinical eligibility.',
+            JSON.stringify([
+              'Higher monthly opportunity application allowance (Admin-configurable)',
+              'Expanded eligible opportunity alerts',
+              'Priority application status updates',
+              'All Nurse Free entitlements included',
+            ])
+          );
+
+          // 4. Create nurse_subscriptions table and backfill all existing nurses with Nurse Free
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS nurse_subscriptions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL UNIQUE,
+              plan_code TEXT NOT NULL DEFAULT 'free',
+              status TEXT NOT NULL DEFAULT 'Active' CHECK(status IN ('Active', 'Expired', 'Paused')),
+              starts_at TEXT NOT NULL DEFAULT (datetime('now')),
+              expires_at TEXT DEFAULT NULL,
+              assigned_by INTEGER DEFAULT NULL,
+              notes TEXT DEFAULT '',
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (plan_code) REFERENCES subscription_plans(code) ON DELETE RESTRICT,
+              FOREIGN KEY (assigned_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            INSERT OR IGNORE INTO nurse_subscriptions (user_id, plan_code, status, notes)
+            SELECT id, 'free', 'Active', 'Default Nurse Free entitlement'
+            FROM users WHERE role = 'nurse';
+          `);
+
+          // 5. Create immutable monthly application quota ledger (counts Submitted, Withdrawn, Not Selected, etc.)
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS application_quota_events (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              nurse_id INTEGER NOT NULL,
+              duty_id INTEGER NOT NULL,
+              month_ist TEXT NOT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (duty_id) REFERENCES duties(id) ON DELETE CASCADE
+            );
+          `);
+
+          // 6. Seed 2 additional masked open Pune care opportunities if fewer than 3 open duties exist
+          const openCount = (
+            db.prepare("SELECT COUNT(*) as c FROM duties WHERE status IN ('Open', 'Offered')").get() as { c: number }
+          ).c;
+          if (openCount < 3) {
+            const existingDutyCodes = new Set(
+              (db.prepare('SELECT duty_code FROM duties').all() as { duty_code: string }[]).map((r) => r.duty_code)
+            );
+            const seedOpportunities = [
+              {
+                duty_code: 'MDK-DT-2041',
+                title: 'Elderly Mobility & Vitals Support (Day Duty)',
+                care_type: 'General & Elderly Home Care',
+                care_mode: 'Day Duty',
+                duty_frequency: 'Continuous 12-Hour Shift',
+                locality: 'Aundh',
+                city: 'Pune',
+                lat: 18.559,
+                lng: 73.8077,
+                shift_type: '12-Hour Day (8 AM – 8 PM)',
+                start_date: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+                duration_days: 15,
+                daily_payout: 1350,
+                show_compensation: 1,
+                min_qualification: 'Any',
+                min_experience_years: 0,
+                required_skills: ['elderly_care', 'vital_signs'],
+                require_verified_badge: 0,
+                require_police_verified: 0,
+                require_council_registration: 0,
+                care_notes:
+                  'Senior home-care support including daily vitals charting, medication reminders, safe ambulation assistance, and meal-time supervision. Family contact details shared only after Admin confirmation.',
+                family_contact_name: 'Protected — Sharma Family',
+                family_phone: '9822001122',
+                exact_address: 'Flat 402, Gulmohar Residency, Lane 4, Aundh, Pune',
+                patient_private_notes: 'Confidential: Hypertension & mild knee arthritis; prefers Hindi/Marathi communication.',
+              },
+              {
+                duty_code: 'MDK-DT-2042',
+                title: 'Short-term Post-Operative Dressing Visit',
+                care_type: 'Post-Surgical Recovery',
+                care_mode: 'Visiting Nurse',
+                duty_frequency: 'Daily Visits',
+                locality: 'Baner',
+                city: 'Pune',
+                lat: 18.5597,
+                lng: 73.7799,
+                shift_type: 'Morning Visit (9 AM – 11 AM)',
+                start_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+                duration_days: 7,
+                daily_payout: 950,
+                show_compensation: 0,
+                min_qualification: 'GNM',
+                min_experience_years: 1,
+                required_skills: ['post_surgical', 'wound_dressing'],
+                require_verified_badge: 0,
+                require_police_verified: 0,
+                require_council_registration: 0,
+                care_notes:
+                  'Daily sterile wound dressing inspection and post-operative vitals monitoring for a 7-day recovery plan. Compensation discussed directly with Maruti Dreamkits Coordinator.',
+                family_contact_name: 'Protected — Kulkarni Family',
+                family_phone: '9822003344',
+                exact_address: 'Bungalow 12, Orchid Greens, Baner Road, Pune',
+                patient_private_notes: 'Confidential: Laparoscopic recovery; sterile dressing kit provided by family.',
+              },
+            ];
+
+            const creatorRow = (
+              db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1").get() ||
+              db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get()
+            ) as { id: number } | undefined;
+
+            if (creatorRow) {
+              const insertDuty = db.prepare(`
+                INSERT INTO duties (
+                  duty_code, title, care_type, care_mode, duty_frequency, locality, city, lat, lng,
+                  shift_type, start_date, duration_days, daily_payout, show_compensation,
+                  min_qualification, min_experience_years, required_skills_json,
+                  require_verified_badge, require_police_verified, require_council_registration,
+                  care_notes, family_contact_name, family_phone, exact_address, patient_private_notes,
+                  status, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?)
+              `);
+
+              for (const opp of seedOpportunities) {
+                if (!existingDutyCodes.has(opp.duty_code)) {
+                  insertDuty.run(
+                    opp.duty_code,
+                    opp.title,
+                    opp.care_type,
+                    opp.care_mode,
+                    opp.duty_frequency,
+                    opp.locality,
+                    opp.city,
+                    opp.lat,
+                    opp.lng,
+                    opp.shift_type,
+                    opp.start_date,
+                    opp.duration_days,
+                    opp.daily_payout,
+                    opp.show_compensation,
+                    opp.min_qualification,
+                    opp.min_experience_years,
+                    JSON.stringify(opp.required_skills),
+                    opp.require_verified_badge,
+                    opp.require_police_verified,
+                    opp.require_council_registration,
+                    opp.care_notes,
+                    opp.family_contact_name,
+                    opp.family_phone,
+                    opp.exact_address,
+                    opp.patient_private_notes,
+                    creatorRow.id
+                  );
+                }
+              }
+            }
+          }
+
+          // 7. Indexes for fast marketplace queries & monthly quota enforcement
+          db.exec(`
+            CREATE INDEX IF NOT EXISTS idx_quota_nurse_month ON application_quota_events(nurse_id, month_ist);
+            CREATE INDEX IF NOT EXISTS idx_duty_offers_status_v2 ON duty_offers(status, duty_id);
+            CREATE INDEX IF NOT EXISTS idx_duty_offers_nurse_v2 ON duty_offers(nurse_id, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_nurse_sub_plan ON nurse_subscriptions(plan_code, status);
+          `);
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 005: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
+];
+
+export function runMigrations(): { applied: string[]; total: number } {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  const appliedRows = db.prepare('SELECT id FROM schema_migrations').all() as { id: string }[];
+  const alreadyApplied = new Set(appliedRows.map((r) => r.id));
+  const newlyApplied: string[] = [];
+
+  for (const migration of MIGRATIONS) {
+    if (alreadyApplied.has(migration.id)) continue;
+    migration.run();
+    db.prepare('INSERT INTO schema_migrations (id, description) VALUES (?, ?)').run(
+      migration.id,
+      migration.description
+    );
+    newlyApplied.push(migration.id);
+  }
+
+  return {
+    applied: newlyApplied,
+    total: MIGRATIONS.length,
+  };
+}
+
+export function getAppliedMigrations() {
+  return db
+    .prepare('SELECT id, description, applied_at FROM schema_migrations ORDER BY id ASC')
+    .all() as { id: string; description: string; applied_at: string }[];
+}

@@ -307,6 +307,22 @@ export function LoginPage() {
     }
   };
 
+  const handleQuickTestReviewer = async () => {
+    setTestBusyEmail('clinical_reviewer');
+    setError('');
+    try {
+      const res = await apiRequest('/api/auth/test-reviewer', {
+        method: 'POST',
+      });
+      setSession(res.token, res.user);
+      setLocation('/admin/dashboard');
+    } catch (err: any) {
+      setError(err?.message || 'Clinical Reviewer preview sign-in failed.');
+    } finally {
+      setTestBusyEmail(null);
+    }
+  };
+
   const handlePendingOtpVerify = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -391,7 +407,7 @@ export function LoginPage() {
                 tab === 'admin' ? 'bg-white text-[#145DA0] shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {tr('Admin Desk', 'एडमिन डेस्क')}
+              {tr('Admin / Reviewer', 'एडमिन / समीक्षक')}
             </button>
           </div>
 
@@ -543,13 +559,15 @@ export function LoginPage() {
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="h-5 w-5 text-[#145DA0]" />
                 <h1 className="font-display text-xl font-bold text-[#172B4D]">
-                  {tr('Admin Sign In', 'एडमिन साइन इन')}
+                  {tr('Admin & Clinical Reviewer Sign In', 'एडमिन और क्लिनिकल समीक्षक साइन इन')}
                 </h1>
               </div>
 
               {!meta?.envAdminMode && (
                 <div>
-                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Admin Email</label>
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">
+                    {tr('Staff Email (Admin or Clinical Reviewer)', 'स्टाफ़ ईमेल (एडमिन या क्लिनिकल समीक्षक)')}
+                  </label>
                   <input
                     type="email"
                     required
@@ -562,7 +580,7 @@ export function LoginPage() {
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">
-                  {meta?.envAdminMode ? 'Admin Passcode' : 'Admin Password'}
+                  {meta?.envAdminMode ? 'Admin Passcode' : 'Password'}
                 </label>
                 <input
                   type="password"
@@ -580,11 +598,44 @@ export function LoginPage() {
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#145DA0] text-sm font-semibold text-white hover:bg-[#0F487D]"
               >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                {tr('Sign In to Admin Desk', 'एडमिन डेस्क में साइन इन करें')}
+                {tr('Sign In to Verification Desk', 'सत्यापन डेस्क में साइन इन करें')}
               </button>
             </form>
           )}
         </SurfaceCard>
+
+        {tab === 'admin' && meta?.previewTestLoginEnabled && (
+          <SurfaceCard className="p-5">
+            <div className="flex items-center gap-2 text-[#145DA0]">
+              <ShieldCheck className="h-4 w-4" />
+              <p className="text-xs font-bold uppercase tracking-wider">
+                {tr('Quick Clinical Reviewer Sign-In (Preview)', 'त्वरित क्लिनिकल समीक्षक साइन-इन (प्रीव्यू)')}
+              </p>
+            </div>
+            <p className="mt-1 text-xs text-[#4A5D75]">
+              {tr(
+                'Inspect clinical dossiers, verify credentials, and run competency assessments with Clinical Reviewer permissions:',
+                'क्लिनिकल समीक्षक अनुमतियों के साथ दस्तावेज़ और दक्षता मूल्यांकन देखें:'
+              )}
+            </p>
+            <button
+              type="button"
+              disabled={testBusyEmail !== null}
+              onClick={() => void handleQuickTestReviewer()}
+              className="mt-3 flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left transition-colors hover:border-[#145DA0]/40 hover:bg-[#F0F7FC]"
+            >
+              <div>
+                <p className="text-sm font-bold text-[#172B4D]">Sr. Madhuri Joshi (RN)</p>
+                <p className="text-xs text-[#4A5D75]">Clinical Reviewer • Document & Competency Assessment Access</p>
+              </div>
+              {testBusyEmail === 'clinical_reviewer' ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[#145DA0]" />
+              ) : (
+                <ArrowRight className="h-4 w-4 text-[#145DA0]" />
+              )}
+            </button>
+          </SurfaceCard>
+        )}
 
         {/* Preview Mode 1-Click Test Nurse Accounts */}
         {tab === 'nurse' && meta?.previewTestLoginEnabled && (

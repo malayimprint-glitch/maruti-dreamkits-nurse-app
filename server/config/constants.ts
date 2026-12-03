@@ -1,0 +1,375 @@
+export const USER_ROLES = ['nurse', 'admin', 'clinical_reviewer'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const PROFILE_STATUSES = [
+  'Draft',
+  'Incomplete',
+  'Submitted',
+  'Under Review',
+  'Correction Required',
+  'Approved',
+  'Rejected',
+  'Suspended',
+] as const;
+export type ProfileStatus = (typeof PROFILE_STATUSES)[number];
+
+export const VERIFICATION_STATUSES = [
+  'Not Started',
+  'Pending',
+  'In Progress',
+  'Verified',
+  'Issue Found',
+  'Expired',
+] as const;
+export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+
+export const BUSINESS_TIMEZONE = 'Asia/Kolkata';
+
+export const APPLICATION_STATUSES = [
+  'Submitted',
+  'Under Admin Review',
+  'Shortlisted',
+  'Not Selected',
+  'Withdrawn',
+  'Duty Offer Received',
+  'Accepted',
+  'Declined',
+  'Assignment Confirmed',
+] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+export const CARE_MODES = [
+  'Visiting Nurse',
+  'Day Duty',
+  'Night Duty',
+  '12-Hour Duty',
+  '24-Hour Duty',
+  'Live-in Care',
+  'Short-term Recovery Care',
+  'Long-term Home Care',
+] as const;
+export type CareMode = (typeof CARE_MODES)[number];
+
+export const DUTY_FREQUENCIES = [
+  'One-time Visit',
+  'Daily Visits',
+  'Weekly Schedule',
+  'Continuous 12-Hour Shift',
+  'Continuous 24-Hour Shift',
+  'Live-in Full-time',
+  'Short-term Recovery (2–14 days)',
+  'Long-term Home Care (1+ month)',
+] as const;
+export type DutyFrequency = (typeof DUTY_FREQUENCIES)[number];
+
+export const SUBSCRIPTION_PLAN_CODES = ['free', 'pro'] as const;
+export type SubscriptionPlanCode = (typeof SUBSCRIPTION_PLAN_CODES)[number];
+
+export const POLICE_STATUSES = [
+  'Not Started',
+  'Consent Submitted',
+  'In Progress',
+  'Verified',
+  'Issue Found',
+  'Additional Information Required',
+] as const;
+export type PoliceStatus = (typeof POLICE_STATUSES)[number];
+
+export const BADGE_STATUSES = [
+  'Not Available',
+  'Available',
+  'Payment Pending',
+  'Assessment Booking Required',
+  'Assessment Scheduled',
+  'Under Assessment',
+  'Verified',
+  'Not Approved',
+  'Expired',
+  'Suspended',
+] as const;
+export type BadgeStatus = (typeof BADGE_STATUSES)[number];
+
+export const SKILL_ASSESSMENT_STATUSES = [
+  'Self-Declared',
+  'Under Clinical Review',
+  'Competent',
+  'Training Recommended',
+  'Not Competent',
+] as const;
+export type SkillAssessmentStatus = (typeof SKILL_ASSESSMENT_STATUSES)[number];
+
+export const SCREENING_REVIEW_STATUSES = [
+  'Pending Human Review',
+  'Reviewed - Cleared',
+  'Reviewed - Follow-up Needed',
+  'Training Recommended',
+] as const;
+export type ScreeningReviewStatus = (typeof SCREENING_REVIEW_STATUSES)[number];
+
+export const CLINICAL_RECOMMENDATIONS = [
+  'Pending',
+  'Recommend Approval',
+  'Recommend Rejection',
+  'Recommend Further Training',
+  'Recommend Practical Assessment',
+] as const;
+export type ClinicalRecommendation = (typeof CLINICAL_RECOMMENDATIONS)[number];
+
+export const WORKING_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+export const DUTY_STATUSES = ['Open', 'Offered', 'Assigned', 'Completed', 'Cancelled'] as const;
+export type DutyStatus = (typeof DUTY_STATUSES)[number];
+
+export const DOCUMENT_TYPES = [
+  {
+    key: 'government_id',
+    label: 'Government Photo ID',
+    subtitle: 'Aadhaar, PAN, Voter ID, or Passport (Mandatory)',
+    required: true,
+    hasExpiry: false,
+  },
+  {
+    key: 'address_proof',
+    label: 'Current Address Proof',
+    subtitle: 'Aadhaar, Utility Bill, or Rent Agreement (Mandatory)',
+    required: true,
+    hasExpiry: false,
+  },
+  {
+    key: 'nursing_certificate',
+    label: 'Nursing Qualification Certificate',
+    subtitle: 'ANM, GNM, or B.Sc. Nursing degree/diploma (Good to have)',
+    required: false,
+    hasExpiry: false,
+  },
+  {
+    key: 'council_registration',
+    label: 'Nursing Council Registration Certificate',
+    subtitle: 'Valid nursing registration with validity date (Good to have)',
+    required: false,
+    hasExpiry: true,
+  },
+  {
+    key: 'experience_letter',
+    label: 'Experience / Relieving Letter',
+    subtitle: 'Hospital, clinic, or home-care letter (Good to have)',
+    required: false,
+    hasExpiry: false,
+  },
+  {
+    key: 'police_verification_doc',
+    label: 'Police Clearance / Verification Document',
+    subtitle: 'Existing police clearance certificate if available (Good to have)',
+    required: false,
+    hasExpiry: true,
+  },
+] as const;
+
+export type DocumentTypeKey = (typeof DOCUMENT_TYPES)[number]['key'];
+
+export const SKILL_CATALOG = [
+  { id: 'general_patient_care', label: 'General Patient Care', category: 'Core Care', highRisk: false },
+  { id: 'elderly_care', label: 'Elderly Care', category: 'Home Care', highRisk: false },
+  { id: 'bedridden_care', label: 'Bedridden Patient Care', category: 'Home Care', highRisk: false },
+  { id: 'post_surgical', label: 'Post-operative Care', category: 'Clinical Care', highRisk: false },
+  { id: 'stroke_recovery', label: 'Stroke Recovery Care', category: 'Rehab & Recovery', highRisk: false },
+  { id: 'physiotherapy_assist', label: 'Physiotherapy Assistance', category: 'Rehab & Recovery', highRisk: false },
+  { id: 'swallow_therapy_assist', label: 'Swallow Therapy Assistance', category: 'Rehab & Recovery', highRisk: false },
+  { id: 'peg_tube_feeding', label: 'PEG Tube Feeding', category: 'High-Acuity Clinical', highRisk: true },
+  { id: 'ryles_tube', label: 'Ryles Tube Care', category: 'High-Acuity Clinical', highRisk: true },
+  { id: 'tracheostomy_care', label: 'Tracheostomy Care', category: 'High-Acuity Clinical', highRisk: true },
+  { id: 'catheter_care', label: 'Urinary Catheter Care', category: 'High-Acuity Clinical', highRisk: true },
+  { id: 'oxygen_therapy', label: 'Oxygen Therapy', category: 'High-Acuity Clinical', highRisk: true },
+  { id: 'nebulisation', label: 'Nebulisation', category: 'Clinical Care', highRisk: false },
+  { id: 'wound_dressing', label: 'Wound and Dressing Care', category: 'Clinical Care', highRisk: false },
+  { id: 'vital_signs', label: 'Vital Signs Monitoring', category: 'Core Care', highRisk: false },
+  { id: 'palliative_care', label: 'Palliative Care', category: 'Home Care', highRisk: false },
+  { id: 'paediatric_care', label: 'Paediatric Care', category: 'Specialised Care', highRisk: false },
+  { id: 'dementia_care', label: 'Dementia Care', category: 'Specialised Care', highRisk: false },
+] as const;
+
+export const LEGACY_SKILL_LABELS: Record<string, { label: string; category: string; highRisk: boolean }> = {
+  medication_mgmt: { label: 'Oral & Scheduled Medication Administration', category: 'Core Care', highRisk: false },
+  mother_newborn: { label: 'Mother & Newborn Postnatal Care', category: 'Specialised Care', highRisk: false },
+  iv_cannulation: { label: 'IV Cannulation & Infusion Monitoring', category: 'High-Acuity Clinical', highRisk: true },
+  icu_ventilator: { label: 'ICU / Home Ventilator & BiPAP Management', category: 'High-Acuity Clinical', highRisk: true },
+};
+
+export const INDIAN_STATES = [
+  'Andhra Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Delhi NCR',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Tamil Nadu',
+  'Telangana',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+] as const;
+
+export const COMMUNITY_CATEGORIES = [
+  'Nursing Tips',
+  'Career Guidance',
+  'Training',
+  'Safety',
+  'General Discussion',
+] as const;
+
+export interface ScreeningQuestion {
+  id: string;
+  type: 'mcq' | 'short_answer';
+  domain: string;
+  prompt: string;
+  options?: string[];
+  correctIndex?: number;
+}
+
+export const SCREENING_QUESTIONS: ScreeningQuestion[] = [
+  {
+    id: 'q1',
+    type: 'mcq',
+    domain: 'Infection Control',
+    prompt: 'Before performing a sterile wound dressing at a patient’s home, what is the first mandatory step?',
+    options: [
+      'Wash hands thoroughly with soap/water or alcohol rub and prepare a clean sterile field',
+      'Wear non-sterile gloves directly without handwashing to save time',
+      'Ask a family member to hold the gauze pad while opening the bandage',
+      'Reuse the clean outer bandage if it appears dry',
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: 'q2',
+    type: 'mcq',
+    domain: 'Medication Safety',
+    prompt: 'A family member asks you to give an extra dose of blood pressure medication because the patient feels dizzy. What should you do?',
+    options: [
+      'Give half a tablet immediately so the patient relaxes',
+      'Check vital signs immediately, never alter prescribed doses independently, and contact the treating doctor',
+      'Wait until the evening shift without checking vitals',
+      'Administer the extra dose if the family signs a handwritten note',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'q3',
+    type: 'mcq',
+    domain: 'Vital Signs & Escalation',
+    prompt: 'During a routine home visit, an elderly patient’s SpO2 drops to 88% with sudden shortness of breath. What is the correct immediate response?',
+    options: [
+      'Record it in the logbook and wait for the next scheduled visit',
+      'Position the patient upright, verify sensor placement, alert family immediately, and escalate for urgent medical/emergency care',
+      'Give warm water and ask the patient to sleep',
+      'Turn off the pulse oximeter if the patient looks calm',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'q4',
+    type: 'mcq',
+    domain: 'Patient Confidentiality',
+    prompt: 'How should you handle a patient’s medical reports, prescription photos, or home address?',
+    options: [
+      'Share interesting cases with fellow nurses in public community feeds',
+      'Post recovery milestones on personal social media without asking',
+      'Keep all patient records, clinical details, and home addresses strictly confidential and never share publicly',
+      'Store patient prescriptions in an open WhatsApp group for advice',
+    ],
+    correctIndex: 2,
+  },
+  {
+    id: 'q5',
+    type: 'mcq',
+    domain: 'Fall Prevention',
+    prompt: 'When assisting a post-operative elderly patient to walk to the restroom, which precaution is essential?',
+    options: [
+      'Let the patient stand up quickly to build strength',
+      'Check for dizziness on sitting up, ensure non-slip footwear and clear pathway, and provide steady support',
+      'Walk several steps ahead so the patient follows independently',
+      'Turn off bright lights to avoid glare',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'q6',
+    type: 'mcq',
+    domain: 'Scope of Practice',
+    prompt: 'A family requests an advanced procedure (e.g., tracheostomy tube replacement) that you are not trained or authorised to perform. What is the right action?',
+    options: [
+      'Attempt it carefully after watching an online tutorial',
+      'Politely decline outside-scope procedures, explain patient safety limits, and coordinate with the doctor and Maruti Dreamkits admin',
+      'Ask a junior attendant to assist while trying it',
+      'Perform it only if extra payment is offered',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'q7',
+    type: 'mcq',
+    domain: 'Sharps & Biomedical Waste',
+    prompt: 'After administering a prescribed insulin injection at home, how should the used needle/syringe be handled?',
+    options: [
+      'Recap forcefully with two hands and throw in the kitchen dustbin',
+      'Dispose safely into a puncture-proof sharps container following biomedical waste protocol without two-hand recapping',
+      'Leave it on the bedside table for the family to clean up',
+      'Wash the syringe for reuse the next day',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'q8',
+    type: 'mcq',
+    domain: 'Communication & Ethics',
+    prompt: 'If you are delayed by 20 minutes due to unexpected traffic before a home care shift, what is the professional protocol?',
+    options: [
+      'Arrive quietly without mentioning the delay',
+      'Inform the Maruti Dreamkits care coordinator and family in advance with an accurate ETA and arrange safe handover',
+      'Cancel the shift without notice',
+      'Ask the previous nurse to leave the patient alone until you arrive',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'q9',
+    type: 'short_answer',
+    domain: 'Clinical Escalation Scenario',
+    prompt: 'Scenario: You arrive for a 12-hour post-surgical home care shift and notice the surgical dressing is soaked with fresh bright-red blood and the patient’s pulse is 118 bpm. Describe step-by-step what you would do in the first 10 minutes.',
+  },
+  {
+    id: 'q10',
+    type: 'short_answer',
+    domain: 'Home Safety & Empathy Scenario',
+    prompt: 'Scenario: An anxious family member disagrees with the doctor’s prescribed feeding schedule for a bedridden elderly parent and insists on giving unprescribed home remedies. How would you communicate with them safely and professionally?',
+  },
+];
+
+export const ASSESSMENT_CENTRES = [
+  'Pune — Shivajinagar Clinical Assessment Hub',
+  'Mumbai — Andheri West Verification Centre',
+  'Bengaluru — Indiranagar Nurse Assessment Centre',
+  'Delhi NCR — Gurugram Sector 44 Verification Hub',
+  'Hyderabad — Banjara Hills Clinical Centre',
+  'Ahmedabad — Navrangpura Verification Hub',
+  'Jaipur — Malviya Nagar Assessment Centre',
+  'Chennai — Adyar Clinical Assessment Hub',
+] as const;
+
+export const ASSESSMENT_SLOTS = [
+  '09:30 AM – 11:00 AM',
+  '11:30 AM – 01:00 PM',
+  '02:30 PM – 04:00 PM',
+  '04:30 PM – 06:00 PM',
+] as const;

@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Eye,
   FileText,
+  History,
   Loader2,
   Send,
   ShieldCheck,
@@ -142,14 +143,15 @@ export function NurseDocumentsPage() {
 
                       {uploaded && (
                         <p className="font-mono text-xs text-slate-500">
-                          File: {uploaded.original_name} • {(uploaded.file_size / 1024).toFixed(0)} KB
+                          Ref: {uploaded.file_reference || `DOC-${uploaded.id}`} • {uploaded.original_name} • {(uploaded.file_size / 1024).toFixed(0)} KB
+                          {uploaded.uploaded_at ? ` • Uploaded ${String(uploaded.uploaded_at).slice(0, 10)}` : ''}
                           {uploaded.expiry_date ? ` • Valid until ${uploaded.expiry_date}` : ''}
                         </p>
                       )}
 
                       {uploaded?.admin_comment && (
                         <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                          <strong>Admin Note:</strong> {uploaded.admin_comment}
+                          <strong>Admin Remarks:</strong> {uploaded.admin_comment}
                         </div>
                       )}
 
@@ -235,7 +237,7 @@ export function NurseDocumentsPage() {
                     <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-[#172B4D]">
-                          Gemini AI Pre-Check Summary (Advisory — Admin verifies final document)
+                          Gemini AI Pre-Check Summary (Advisory Extraction — Admin Approves Final Document)
                         </span>
                         <StatusBadge status={uploaded.ai_ocr.readable ? 'Verified' : 'Needs Review'} />
                       </div>
@@ -246,14 +248,52 @@ export function NurseDocumentsPage() {
                         <span>Reg No: {uploaded.ai_ocr.extractedRegNo || '—'}</span>
                         <span>Expiry: {uploaded.ai_ocr.extractedExpiry || '—'}</span>
                       </div>
+                      {uploaded.ai_ocr.missingFields?.length > 0 && (
+                        <div className="mt-2 text-amber-800">
+                          <strong>Missing / Unreadable Fields:</strong> {uploaded.ai_ocr.missingFields.join(', ')}
+                        </div>
+                      )}
+                      {uploaded.ai_ocr.expiryIssues?.length > 0 && (
+                        <ul className="mt-1.5 space-y-0.5 text-red-700">
+                          {uploaded.ai_ocr.expiryIssues.map((e: string, idx: number) => (
+                            <li key={idx}>• Expiry check: {e}</li>
+                          ))}
+                        </ul>
+                      )}
                       {uploaded.ai_ocr.mismatches?.length > 0 && (
-                        <ul className="mt-2 space-y-1 text-amber-800">
+                        <ul className="mt-1.5 space-y-0.5 text-amber-800">
                           {uploaded.ai_ocr.mismatches.map((m: string, idx: number) => (
-                            <li key={idx}>• Mismatch check: {m}</li>
+                            <li key={idx}>• Consistency check: {m}</li>
                           ))}
                         </ul>
                       )}
                     </div>
+                  )}
+
+                  {/* Re-upload History */}
+                  {uploaded?.reupload_history?.length > 0 && (
+                    <details className="mt-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs">
+                      <summary className="flex cursor-pointer items-center gap-1.5 font-semibold text-[#172B4D]">
+                        <History className="h-3.5 w-3.5 text-[#145DA0]" />
+                        Re-upload History ({uploaded.reupload_history.length} previous version{uploaded.reupload_history.length > 1 ? 's' : ''})
+                      </summary>
+                      <div className="mt-2 divide-y divide-slate-100">
+                        {uploaded.reupload_history.map((v: any) => (
+                          <div key={v.id} className="py-2 text-[11px] text-slate-600">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono font-semibold text-[#172B4D]">
+                                {v.file_reference || `VER-${v.id}`} • {v.original_name}
+                              </span>
+                              <StatusBadge status={v.previous_status || 'Uploaded'} />
+                            </div>
+                            <p className="mt-0.5 text-slate-500">
+                              Uploaded: {String(v.uploaded_at || '').slice(0, 10) || '—'} • Replaced: {String(v.replaced_at || '').slice(0, 10) || '—'}
+                              {v.previous_admin_comment ? ` • Prior Admin Note: ${v.previous_admin_comment}` : ''}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
                   )}
                 </SurfaceCard>
               );
@@ -267,7 +307,7 @@ export function NurseDocumentsPage() {
   );
 }
 
-const POLICE_STAGES = ['Consent Submitted', 'Initiated', 'Pending Clearance', 'Verified'];
+const POLICE_STAGES = ['Consent Submitted', 'In Progress', 'Verified'];
 
 export function NursePolicePage() {
   const [loading, setLoading] = useState(true);
@@ -276,11 +316,14 @@ export function NursePolicePage() {
   const [police, setPolice] = useState<any>({
     reference_id: '',
     consent_given: false,
+    consent_date: '',
     current_address: '',
     permanent_address: '',
     previous_address: '',
     residence_duration: '',
     police_station: '',
+    supporting_evidence: '',
+    reviewer_remarks: '',
     status: 'Not Started',
   });
 
@@ -291,11 +334,14 @@ export function NursePolicePage() {
         setPolice({
           reference_id: pv.reference_id || '',
           consent_given: Boolean(pv.consent_given),
+          consent_date: pv.consent_date || '',
           current_address: pv.current_address || res.profile?.current_address || '',
           permanent_address: pv.permanent_address || res.profile?.permanent_address || '',
           previous_address: pv.previous_address || '',
           residence_duration: pv.residence_duration || '',
           police_station: pv.police_station || '',
+          supporting_evidence: pv.supporting_evidence || '',
+          reviewer_remarks: pv.reviewer_remarks || '',
           status: pv.status || 'Not Started',
         });
       })
@@ -321,6 +367,7 @@ export function NursePolicePage() {
   };
 
   const currentStageIdx = POLICE_STAGES.indexOf(police.status);
+  const hasPoliceAlert = ['Issue Found', 'Additional Information Required'].includes(police.status);
 
   return (
     <WorkspaceShell>
@@ -342,10 +389,29 @@ export function NursePolicePage() {
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 
+        {hasPoliceAlert && (
+          <InlineNotice tone="warning" title={`Police Verification Status: ${police.status}`}>
+            {police.reviewer_remarks || 'Please review your residential history details or upload supporting Police Clearance proof under Documents and resubmit.'}
+          </InlineNotice>
+        )}
+
+        {!hasPoliceAlert && police.reviewer_remarks && (
+          <InlineNotice tone="info" title="Verification Officer Remarks">
+            {police.reviewer_remarks}
+          </InlineNotice>
+        )}
+
         {/* Multi-Stage Tracker */}
         <SurfaceCard className="p-5">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Verification Stage Tracker</p>
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Verification Stage Tracker</p>
+            {police.consent_date && (
+              <span className="font-mono text-xs text-slate-500">
+                Consent recorded: {String(police.consent_date).slice(0, 10)}
+              </span>
+            )}
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {POLICE_STAGES.map((stage, idx) => {
               const reached = currentStageIdx >= idx && currentStageIdx !== -1;
               return (
@@ -425,6 +491,18 @@ export function NursePolicePage() {
                     value={police.police_station}
                     onChange={(e) => setPolice({ ...police, police_station: e.target.value })}
                     placeholder="e.g., Shivajinagar Police Station, Pune"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">
+                    Supporting Evidence / Existing PCC Reference (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={police.supporting_evidence || ''}
+                    onChange={(e) => setPolice({ ...police, supporting_evidence: e.target.value })}
+                    placeholder="e.g., PCC Application / Receipt Number or note if uploaded under Documents"
                     className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
                   />
                 </div>
@@ -527,16 +605,21 @@ export function NurseScreeningPage() {
         {error && <InlineNotice tone="error">{error}</InlineNotice>}
 
         {result?.completed_at && (
-          <SurfaceCard className="p-6">
+          <SurfaceCard className="p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-[#172B4D]">Screening Advisory Result</h2>
-                <p className="text-xs text-[#4A5D75]">Submitted {new Date(result.completed_at).toLocaleString()}</p>
+                <h2 className="text-base font-bold text-[#172B4D]">Safety Assessment Result Summary</h2>
+                <p className="text-xs text-[#4A5D75]">
+                  Assessment completed: {new Date(result.completed_at).toLocaleString()}
+                </p>
               </div>
-              <StatusBadge status={result.risk_level || 'Low'} />
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={result.reviewer_status || 'Pending Human Review'} />
+                <StatusBadge status={result.risk_level || 'Low'} />
+              </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <p className="text-xs text-slate-500">Knowledge Score</p>
                 <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D] tabular-nums">{result.knowledge_score}%</p>
@@ -555,11 +638,11 @@ export function NurseScreeningPage() {
               </div>
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-[#4A5D75]">{result.admin_brief}</p>
+            <p className="text-sm leading-relaxed text-[#4A5D75]">{result.admin_brief}</p>
 
             {result.risk_flags?.length > 0 && (
-              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                <strong>Items highlighted for Admin discussion:</strong>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <strong>Safety Flags Identified:</strong>
                 <ul className="mt-1 space-y-1">
                   {result.risk_flags.map((f: string, idx: number) => (
                     <li key={idx}>• {f}</li>
@@ -567,6 +650,39 @@ export function NurseScreeningPage() {
                 </ul>
               </div>
             )}
+
+            {result.knowledge_gaps?.length > 0 && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-xs text-[#172B4D]">
+                <strong>Knowledge Gaps Highlighted for Review:</strong>
+                <ul className="mt-1 space-y-1 text-[#4A5D75]">
+                  {result.knowledge_gaps.map((g: string, idx: number) => (
+                    <li key={idx}>• {g}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[#172B4D]">Human Reviewer Evaluation</span>
+                <StatusBadge status={result.reviewer_status || 'Pending Human Review'} />
+              </div>
+              <p className="text-[#4A5D75]">
+                <strong>Reviewer Remarks:</strong>{' '}
+                {result.reviewer_remarks || 'Awaiting Maruti Dreamkits Clinical Reviewer evaluation.'}
+              </p>
+              {result.further_action_required && (
+                <p className="font-semibold text-amber-800">
+                  Further Action Required: {result.further_action_required}
+                </p>
+              )}
+              {result.reviewer_name && (
+                <p className="text-[11px] text-slate-500">
+                  Reviewed by {result.reviewer_name}
+                  {result.reviewed_at ? ` on ${String(result.reviewed_at).slice(0, 10)}` : ''}
+                </p>
+              )}
+            </div>
           </SurfaceCard>
         )}
 
@@ -713,7 +829,30 @@ export function NurseReviewSubmitPage() {
         {error && <InlineNotice tone="error">{error}</InlineNotice>}
 
         <SurfaceCard className="p-6">
-          <h2 className="text-base font-bold text-[#172B4D]">Submission Readiness Checklist</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[#172B4D]">Submission Readiness Checklist ({completion.percent}% Complete)</h2>
+            <StatusBadge status={completion.submissionStatus || profile.application_status} />
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              { label: 'Personal', ok: completion.personalDone ?? completion.step1Done },
+              { label: 'Professional', ok: completion.professionalDone ?? (completion.step2Done && completion.step5Done) },
+              { label: 'Skills', ok: completion.skillsDone ?? completion.step3Done },
+              { label: 'Documents', ok: completion.documentsDone ?? completion.docsDone },
+              { label: 'Screening', ok: completion.screeningDone },
+              { label: 'Police Consent', ok: completion.policeDone },
+            ].map((s) => (
+              <div
+                key={s.label}
+                className={`rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+                  s.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-slate-50 text-slate-500'
+                }`}
+              >
+                {s.ok ? '✓ ' : '• '}
+                {s.label}
+              </div>
+            ))}
+          </div>
           <div className="mt-4 divide-y divide-slate-100">
             {checklist.map((item) => (
               <div key={item.label} className="flex items-center justify-between py-3 text-sm">
