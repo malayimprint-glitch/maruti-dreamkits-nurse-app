@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import {
   ADMIN_MESSAGE_CATEGORIES,
+  AGENCY_ENQUIRY_STATUSES,
+  AGENCY_INTEREST_OPTIONS,
+  AGENCY_ORG_TYPES,
   APPLICATION_STATUSES,
   ASSESSMENT_CENTRES,
   ASSESSMENT_SLOTS,
@@ -18,6 +21,9 @@ import {
   DUTY_FREQUENCIES,
   DUTY_RISK_CLASSIFICATIONS,
   FAMILY_AGREEMENT_STATUSES,
+  FAMILY_CARE_CATEGORIES,
+  FAMILY_DUTY_TYPES,
+  FAMILY_ENQUIRY_STATUSES,
   FORMAL_OFFER_STATUSES,
   INDIAN_STATES,
   LEGACY_SKILL_LABELS,
@@ -43,6 +49,7 @@ import { adminRouter } from './admin.routes';
 import { assignmentRouter } from './assignment.routes';
 import { authRouter } from './auth.routes';
 import { communityRouter } from './community.routes';
+import { enquiryRouter } from './enquiry.routes';
 import { nurseRouter } from './nurse.routes';
 
 export const apiRouter = Router();
@@ -118,12 +125,19 @@ apiRouter.get('/meta', (_req, res) => {
     screeningQuestions: SCREENING_QUESTIONS,
     assessmentCentres: ASSESSMENT_CENTRES,
     assessmentSlots: ASSESSMENT_SLOTS,
+    agencyOrgTypes: AGENCY_ORG_TYPES,
+    agencyInterestOptions: AGENCY_INTEREST_OPTIONS,
+    agencyEnquiryStatuses: AGENCY_ENQUIRY_STATUSES,
+    familyCareCategories: FAMILY_CARE_CATEGORIES,
+    familyDutyTypes: FAMILY_DUTY_TYPES,
+    familyEnquiryStatuses: FAMILY_ENQUIRY_STATUSES,
   });
 });
 
 apiRouter.get('/verification-rules', requireAuth, listVerificationRulesController);
 
 apiRouter.use('/auth', authRouter);
+apiRouter.use('/enquiries', enquiryRouter);
 apiRouter.use('/', nurseRouter);
 apiRouter.use('/', assignmentRouter);
 apiRouter.use('/', communityRouter);

@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowRight,
   Baby,
+  Building2,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
@@ -491,6 +492,77 @@ export function WelcomePage() {
             </div>
           </a>
         </div>
+
+        {/* 7. One Ecosystem. Three Ways to Connect. (Mobile Thumb Cards) */}
+        <div>
+          <div className="mb-3 flex items-center gap-3">
+            <span className="text-xs font-bold tracking-wider text-slate-600">
+              {tr('ONE ECOSYSTEM · THREE WAYS', 'एक इकोसिस्टम · तीन रास्ते')}
+            </span>
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+          <div className="space-y-3">
+            <Link
+              href={portalHref}
+              className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 active:scale-[0.99]"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EDF4FF] text-[#145DA0]">
+                  <Stethoscope className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="font-display text-sm font-bold text-[#172B4D]">
+                    {tr('For Nurses & Healthcare Professionals', 'नर्सों और हेल्थकेयर प्रोफेशनल्स के लिए')}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#4A5D75]">
+                    {tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#145DA0]" />
+            </Link>
+
+            <Link
+              href="/homecare-services"
+              className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 active:scale-[0.99]"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E6F7F5] text-[#0F766E]">
+                  <HeartPulse className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="font-display text-sm font-bold text-[#172B4D]">
+                    {tr('For Families & Patients', 'परिवारों और मरीजों के लिए')}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#4A5D75]">
+                    {tr('Explore Homecare Services', 'होमकेयर सेवाएं देखें')}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#0F766E]" />
+            </Link>
+
+            <Link
+              href="/dreamcare-os"
+              className="flex items-center justify-between rounded-2xl border border-[#172B4D]/15 bg-[#EEF4FB] p-4 active:scale-[0.99]"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B4D] text-white">
+                  <Building2 className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="font-display text-sm font-bold text-[#172B4D]">
+                    {tr('For Agencies & Healthcare Providers', 'एजेंसियों और हेल्थकेयर प्रदाताओं के लिए')}
+                  </p>
+                  <p className="mt-0.5 text-xs font-semibold text-[#145DA0]">
+                    {tr('Explore DreamCare OS', 'DreamCare OS देखें')}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#145DA0]" />
+            </Link>
+          </div>
+        </div>
       </div>
 
       {/* =====================================================================
@@ -736,14 +808,14 @@ export function WelcomePage() {
         </section>
 
         {/* 3. Care Specialties Compact Strip (Bridging PharmEasy visual clarity on Desktop) */}
-        <section className="border-y border-slate-200/80 bg-white py-12">
+        <section id="specialties" className="border-y border-slate-200/80 bg-white py-12">
           <div className="mx-auto max-w-7xl px-6 lg:px-8">
             <div className="mb-6 flex items-center justify-between">
               <h2 className="font-display text-xl font-bold text-[#172B4D]">
                 {tr('Care categories families book most', 'परिवारों द्वारा सबसे अधिक बुक की जाने वाली सेवाएं')}
               </h2>
-              <Link href={portalHref} className="text-sm font-semibold text-[#145DA0] hover:underline">
-                {tr('Add your specialties →', 'अपनी विशेषज्ञता जोड़ें →')}
+              <Link href="/homecare-services" className="text-sm font-semibold text-[#145DA0] hover:underline">
+                {tr('Explore all 10 care services →', 'सभी 10 देखभाल सेवाएं देखें →')}
               </Link>
             </div>
             <div className="grid grid-cols-5 gap-4">
@@ -752,7 +824,7 @@ export function WelcomePage() {
                 return (
                   <Link
                     key={cat.id}
-                    href={portalHref}
+                    href="/homecare-services"
                     className={`flex flex-col justify-between rounded-2xl ${cat.bg} p-4 transition-transform hover:-translate-y-0.5`}
                   >
                     <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${cat.iconBg}`}>
@@ -765,6 +837,116 @@ export function WelcomePage() {
                   </Link>
                 );
               })}
+            </div>
+          </div>
+        </section>
+
+        {/* 3.5 Three Audience Pathways — One Ecosystem. Three Ways to Connect. */}
+        <section className="mx-auto max-w-7xl px-6 pt-14 pb-2 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold tracking-[0.12em] text-[#1BA39C] uppercase">
+              {tr('Maruti Dreamkits Ecosystem', 'मारुति ड्रीमकिट्स इकोसिस्टम')}
+            </p>
+            <h2 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#172B4D]">
+              {tr('One Ecosystem. Three Ways to Connect.', 'एक इकोसिस्टम। जुड़ने के तीन तरीके।')}
+            </h2>
+            <p className="mt-2 text-sm text-[#4A5D75]">
+              {tr(
+                'Whether you deliver care, need trusted nursing at home, or operate a homecare agency, start on the path built for you.',
+                'चाहे आप नर्स हों, परिवार के लिए होमकेयर खोज रहे हों, या होमकेयर एजेंसी चलाते हों—अपना रास्ता चुनें।'
+              )}
+            </p>
+          </div>
+
+          <div className="mt-7 grid grid-cols-3 gap-5">
+            {/* Pathway 1: Nurses */}
+            <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 transition-colors hover:border-[#145DA0]/40">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EDF4FF] text-[#145DA0]">
+                    <Stethoscope className="h-5 w-5" />
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-400">01</span>
+                </div>
+                <h3 className="mt-4 font-display text-lg font-bold text-[#172B4D]">
+                  {tr('For Nurses & Healthcare Professionals', 'नर्सों और हेल्थकेयर प्रोफेशनल्स के लिए')}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#4A5D75]">
+                  {tr(
+                    'Register free, complete document & clinical verification, interview with families, and manage daily home-care assignments.',
+                    'निःशुल्क जुड़ें, सत्यापन पूरा करें, परिवारों के साथ इंटरव्यू करें और होम-केयर असाइनमेंट पाएं।'
+                  )}
+                </p>
+              </div>
+              <div className="mt-6">
+                <Link
+                  href={portalHref}
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#145DA0] px-4 text-xs font-bold text-white transition-colors hover:bg-[#0F487D]"
+                >
+                  {tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Pathway 2: Families & Patients */}
+            <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 transition-colors hover:border-[#1BA39C]/50">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E6F7F5] text-[#0F766E]">
+                    <HeartPulse className="h-5 w-5" />
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-400">02</span>
+                </div>
+                <h3 className="mt-4 font-display text-lg font-bold text-[#172B4D]">
+                  {tr('For Families & Patients', 'परिवारों और मरीजों के लिए')}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#4A5D75]">
+                  {tr(
+                    'Submit a confidential care enquiry for home nursing, elderly care, post-surgery recovery, or specialised homecare coordinated by our Admin desk.',
+                    'होम नर्सिंग, बुजुर्ग देखभाल या रिकवरी केयर के लिए गोपनीय अनुरोध भेजें और सत्यापित नर्स से जुड़ें।'
+                  )}
+                </p>
+              </div>
+              <div className="mt-6">
+                <Link
+                  href="/homecare-services"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#145DA0] bg-white px-4 text-xs font-bold text-[#145DA0] transition-colors hover:bg-[#EDF4FF]"
+                >
+                  {tr('Explore Homecare Services', 'होमकेयर सेवाएं देखें')}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Pathway 3: Agencies & Providers */}
+            <div className="flex flex-col justify-between rounded-2xl border border-[#172B4D]/15 bg-[#172B4D] p-6 text-white">
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-[#5EEAD4]">
+                    <Building2 className="h-5 w-5" />
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-400">03</span>
+                </div>
+                <h3 className="mt-4 font-display text-lg font-bold text-white">
+                  {tr('For Agencies & Healthcare Providers', 'एजेंसियों और हेल्थकेयर प्रदाताओं के लिए')}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  {tr(
+                    'Run homecare operations, nurse management, daily care plans, vitals tracking, and white-label portals with DreamCare OS.',
+                    'DreamCare OS के साथ नर्स प्रबंधन, दैनिक केयर प्लान, वाइटल्स ट्रैकिंग और व्हाइट-लेबल होमकेयर संचालन करें।'
+                  )}
+                </p>
+              </div>
+              <div className="mt-6">
+                <Link
+                  href="/dreamcare-os"
+                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-xs font-bold text-[#172B4D] transition-colors hover:bg-slate-100"
+                >
+                  {tr('Explore DreamCare OS', 'DreamCare OS देखें')}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             </div>
           </div>
         </section>

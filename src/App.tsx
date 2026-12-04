@@ -8,6 +8,14 @@ import {
   HowItWorksPage,
   WelcomePage,
 } from '@/pages/public/LandingPages';
+import { DreamCareOsPage } from '@/pages/public/DreamCareOsPage';
+import { HomecareServicesPage } from '@/pages/public/HomecareServicesPage';
+import {
+  AboutUsPage,
+  ContactHelpPage,
+  PrivacyPolicyPage,
+  TermsOfUsePage,
+} from '@/pages/public/InfoPages';
 import { LoginPage, RegisterPage } from '@/pages/public/AuthPages';
 import { NurseDashboardPage } from '@/pages/nurse/NurseDashboardPage';
 import { NurseProfilePage } from '@/pages/nurse/NurseProfilePage';
@@ -36,6 +44,7 @@ import {
 } from '@/pages/admin/AdminDashboardAndListPages';
 import { AdminApplicationDetailPage } from '@/pages/admin/AdminApplicationDetailPage';
 import { AdminDutiesPage } from '@/pages/admin/AdminDutiesPage';
+import { AdminEnquiriesPage } from '@/pages/admin/AdminEnquiriesPage';
 import NotFound from '@/pages/not-found';
 
 function ProtectedRoute({
@@ -64,6 +73,12 @@ function AppRoutes() {
       <Route path="/" component={WelcomePage} />
       <Route path="/how-it-works" component={HowItWorksPage} />
       <Route path="/documents-required" component={DocumentsRequiredPage} />
+      <Route path="/dreamcare-os" component={DreamCareOsPage} />
+      <Route path="/homecare-services" component={HomecareServicesPage} />
+      <Route path="/about" component={AboutUsPage} />
+      <Route path="/contact" component={ContactHelpPage} />
+      <Route path="/privacy" component={PrivacyPolicyPage} />
+      <Route path="/terms" component={TermsOfUsePage} />
       <Route path="/register" component={RegisterPage} />
       <Route path="/login" component={LoginPage} />
 
@@ -88,6 +103,7 @@ function AppRoutes() {
       <Route path="/admin/applications/:userId">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationDetailPage} />}</Route>
       <Route path="/admin/duties">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminDutiesPage} />}</Route>
       <Route path="/admin/assignments/:assignmentId">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AssignmentCareWorkspacePage} />}</Route>
+      <Route path="/admin/enquiries">{() => <ProtectedRoute roles={['admin']} component={AdminEnquiriesPage} />}</Route>
       <Route path="/admin/community">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={NurseCommunityPage} />}</Route>
 
       <Route component={NotFound} />

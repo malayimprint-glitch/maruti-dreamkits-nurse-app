@@ -273,6 +273,71 @@ export const COMMUNITY_REPORT_REASONS = [
 ] as const;
 export type CommunityReportReason = (typeof COMMUNITY_REPORT_REASONS)[number];
 
+export const AGENCY_ORG_TYPES = [
+  'Homecare Agency',
+  'Hospital Homecare Division',
+  'Nursing Bureau / Staffing Provider',
+  'Senior Living / Assisted Living',
+  'Rehabilitation Centre',
+  'Other Healthcare Provider',
+] as const;
+export type AgencyOrgType = (typeof AGENCY_ORG_TYPES)[number];
+
+export const AGENCY_INTEREST_OPTIONS = [
+  'DreamCare OS',
+  'White-label Solution',
+  'Agency Partnership',
+  'Custom Homecare Platform',
+] as const;
+export type AgencyInterestOption = (typeof AGENCY_INTEREST_OPTIONS)[number];
+
+export const AGENCY_ENQUIRY_STATUSES = [
+  'New',
+  'Contacted',
+  'Demo Scheduled',
+  'Demo Completed',
+  'Proposal Sent',
+  'Converted',
+  'Not Proceeding',
+] as const;
+export type AgencyEnquiryStatus = (typeof AGENCY_ENQUIRY_STATUSES)[number];
+
+export const FAMILY_CARE_CATEGORIES = [
+  'Home Nursing',
+  'Elderly Care',
+  'Bedridden Patient Care',
+  'Post-hospitalisation Care',
+  'Stroke Recovery Support',
+  'Specialised Nursing Care',
+  'Tracheostomy Care',
+  'Tube Feeding Support',
+  'Palliative Care',
+  'Long-term & Short-term Homecare Support',
+] as const;
+export type FamilyCareCategory = (typeof FAMILY_CARE_CATEGORIES)[number];
+
+export const FAMILY_DUTY_TYPES = [
+  'Visiting Nurse',
+  'Day Duty (8–12 Hours)',
+  'Night Duty (12 Hours)',
+  '24-Hour Duty',
+  'Live-in Care',
+  'Short-term Recovery Care (2–14 Days)',
+  'Long-term Home Care (1+ Month)',
+  'Not Sure — Need Guidance',
+] as const;
+export type FamilyDutyType = (typeof FAMILY_DUTY_TYPES)[number];
+
+export const FAMILY_ENQUIRY_STATUSES = [
+  'New',
+  'Contacted',
+  'Requirement Under Review',
+  'Professional Search',
+  'Coordination in Progress',
+  'Closed',
+] as const;
+export type FamilyEnquiryStatus = (typeof FAMILY_ENQUIRY_STATUSES)[number];
+
 export const DOCUMENT_TYPES = [
   {
     key: 'government_id',

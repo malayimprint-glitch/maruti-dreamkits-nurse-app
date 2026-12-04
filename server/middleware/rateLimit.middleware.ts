@@ -49,3 +49,9 @@ export const authRateLimiter = createRateLimiter({
   maxRequests: 30,
   message: 'Too many authentication attempts. Please wait a few minutes before retrying.',
 });
+
+export const enquiryRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 15,
+  message: 'Too many enquiries submitted from this connection. Please wait a few minutes before trying again.',
+});

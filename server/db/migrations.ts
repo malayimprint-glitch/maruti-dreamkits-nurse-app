@@ -1879,6 +1879,101 @@ const MIGRATIONS: MigrationRecord[] = [
       }
     },
   },
+  {
+    id: '008_agency_demo_and_family_enquiries',
+    description:
+      'Add agency_demo_enquiries (DreamCare OS & White-label leads) and confidential family_care_enquiries tables with Admin tracking fields and indexes',
+    run: () => {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS agency_demo_enquiries (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              enquiry_ref TEXT NOT NULL UNIQUE,
+              full_name TEXT NOT NULL,
+              organisation_name TEXT NOT NULL,
+              work_email TEXT NOT NULL,
+              mobile TEXT NOT NULL,
+              city TEXT NOT NULL,
+              organisation_type TEXT NOT NULL,
+              approx_patients TEXT NOT NULL DEFAULT '',
+              approx_nurses TEXT NOT NULL DEFAULT '',
+              interested_in TEXT NOT NULL DEFAULT 'DreamCare OS'
+                CHECK(interested_in IN (
+                  'DreamCare OS',
+                  'White-label Solution',
+                  'Agency Partnership',
+                  'Custom Homecare Platform'
+                )),
+              message TEXT DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'New'
+                CHECK(status IN (
+                  'New',
+                  'Contacted',
+                  'Demo Scheduled',
+                  'Demo Completed',
+                  'Proposal Sent',
+                  'Converted',
+                  'Not Proceeding'
+                )),
+              demo_scheduled_date TEXT DEFAULT '',
+              internal_notes TEXT DEFAULT '',
+              assigned_admin_id INTEGER DEFAULT NULL,
+              ip_hash TEXT DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assigned_admin_id) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS family_care_enquiries (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              enquiry_ref TEXT NOT NULL UNIQUE,
+              full_name TEXT NOT NULL,
+              mobile TEXT NOT NULL,
+              email TEXT DEFAULT '',
+              city_locality TEXT NOT NULL,
+              patient_care_requirement TEXT NOT NULL,
+              required_care_category TEXT NOT NULL,
+              expected_start_date TEXT DEFAULT '',
+              preferred_duty_type TEXT NOT NULL,
+              message TEXT DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'New'
+                CHECK(status IN (
+                  'New',
+                  'Contacted',
+                  'Requirement Under Review',
+                  'Professional Search',
+                  'Coordination in Progress',
+                  'Closed'
+                )),
+              internal_notes TEXT DEFAULT '',
+              assigned_admin_id INTEGER DEFAULT NULL,
+              ip_hash TEXT DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assigned_admin_id) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_agency_enq_status_created ON agency_demo_enquiries(status, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_agency_enq_interest ON agency_demo_enquiries(interested_in);
+            CREATE INDEX IF NOT EXISTS idx_agency_enq_dup ON agency_demo_enquiries(work_email, mobile, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_family_enq_status_created ON family_care_enquiries(status, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_family_enq_category ON family_care_enquiries(required_care_category);
+            CREATE INDEX IF NOT EXISTS idx_family_enq_dup ON family_care_enquiries(mobile, required_care_category, created_at DESC);
+          `);
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 008: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
 ];
 
 export function runMigrations(): { applied: string[]; total: number } {

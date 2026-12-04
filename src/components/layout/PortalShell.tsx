@@ -1,16 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import {
+  ArrowRight,
   Award,
   Bell,
   BriefcaseMedical,
+  Building2,
   ClipboardCheck,
   Compass,
   ExternalLink,
   FileCheck2,
   FileText,
+  HeartPulse,
   HelpCircle,
   Home,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -112,34 +116,58 @@ export function PublicShell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const { user } = useAuth();
   const { tr } = useLanguage();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isStaff = user?.role === 'admin' || user?.role === 'clinical_reviewer';
   const portalHref = user ? (isStaff ? '/admin/dashboard' : '/nurse/dashboard') : '/register';
 
   const desktopNav = [
+    { href: '/', label: tr('Home', 'होम') },
     { href: '/how-it-works', label: tr('How It Works', 'कैसे काम करता है') },
-    { href: '/documents-required', label: tr('Documents', 'दस्तावेज़') },
-    { href: '/login', label: tr('Sign In', 'साइन इन') },
+    { href: '/homecare-services', label: tr('Care Specialties', 'केयर सेवाएं') },
+    { href: '/documents-required', label: tr('Verification', 'सत्यापन') },
+    { href: '/dreamcare-os', label: tr('For Agencies', 'एजेंसियों के लिए') },
+    { href: '/about', label: tr('About Us', 'हमारे बारे में') },
+    { href: '/contact', label: tr('Contact / Help', 'संपर्क / सहायता') },
   ];
 
-  const isActive = (href: string) => location === href;
+  const isActive = (href: string) => (href === '/' ? location === '/' : location === href || location.startsWith(`${href}/`));
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
       <GmpQuotaBanner />
 
-      {/* Crisp Top Bar — Compact on Mobile (Onsurity-style), 3-Zone on Desktop (WP Remote-style) */}
+      {/* Agency Ecosystem Utility Banner */}
+      <div className="border-b border-slate-800/15 bg-[#172B4D] text-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2 truncate">
+            <Building2 className="h-3.5 w-3.5 shrink-0 text-[#5EEAD4]" />
+            <span className="truncate font-medium text-slate-200">
+              {tr('Are you a Homecare Agency?', 'क्या आप एक होमकेयर एजेंसी हैं?')}
+            </span>
+          </div>
+          <Link
+            href="/dreamcare-os"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-bold text-[#5EEAD4] transition-colors hover:text-white"
+          >
+            {tr('Explore DreamCare OS', 'DreamCare OS देखें')}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Crisp Top Bar — Compact on Mobile (Onsurity-style), Structured Desktop Nav */}
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 md:h-16 md:gap-8 lg:px-8">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:h-16 lg:gap-4 lg:px-8">
           <BrandMark />
 
           {/* Desktop Center Nav */}
-          <nav className="hidden items-center gap-7 md:flex">
+          <nav aria-label="Primary navigation" className="hidden items-center gap-4 xl:gap-5 lg:flex">
             {desktopNav.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`whitespace-nowrap shrink-0 text-sm font-semibold transition-colors ${
+                className={`shrink-0 whitespace-nowrap text-[13px] font-semibold transition-colors ${
                   isActive(item.href)
                     ? 'text-[#145DA0]'
                     : 'text-[#4A5D75] hover:text-[#172B4D]'
@@ -148,23 +176,22 @@ export function PublicShell({ children }: { children: ReactNode }) {
                 {item.label}
               </Link>
             ))}
-            <a
-              href="https://marutidreamkits.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-semibold text-[#4A5D75] transition-colors hover:text-[#145DA0]"
-            >
-              {tr('Hire a Nurse', 'नर्स बुक करें')}
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
           </nav>
 
-          {/* Desktop Right Action */}
-          <div className="hidden shrink-0 items-center gap-3 md:flex">
-            <LanguageToggle />
+          {/* Desktop Right Actions — Prominent Login & Join as a Nurse */}
+          <div className="hidden shrink-0 items-center gap-2.5 lg:flex">
+            <LanguageToggle compact />
+            {!user && (
+              <Link
+                href="/login"
+                className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-[#172B4D] transition-colors hover:bg-slate-50"
+              >
+                {tr('Login', 'लॉगिन')}
+              </Link>
+            )}
             <Link
               href={portalHref}
-              className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-xl bg-[#145DA0] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0F487D]"
+              className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-xl bg-[#145DA0] px-4 text-xs font-bold text-white transition-colors hover:bg-[#0F487D]"
             >
               {user
                 ? user.role === 'admin'
@@ -172,51 +199,232 @@ export function PublicShell({ children }: { children: ReactNode }) {
                   : user.role === 'clinical_reviewer'
                     ? tr('Reviewer Desk', 'समीक्षक डेस्क')
                     : tr('My Portal', 'मेरा पोर्टल')
-                : tr('Join Free', 'निःशुल्क जुड़ें')}
+                : tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
             </Link>
           </div>
 
-          {/* Mobile Top-Right Compact Thumb Actions (Onsurity-style) */}
-          <div className="flex shrink-0 items-center gap-2 md:hidden">
+          {/* Mobile & Tablet Top-Right Compact Thumb Actions */}
+          <div className="flex shrink-0 items-center gap-2 lg:hidden">
             <LanguageToggle compact />
             <Link
               href={user ? portalHref : '/login'}
-              aria-label={user ? 'Open Portal' : 'Sign In'}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[#172B4D] active:scale-95"
+              aria-label={user ? 'Open Portal' : 'Login'}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-[#172B4D] active:scale-95"
             >
               <UserRound className="h-4 w-4" />
             </Link>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-[#172B4D] active:scale-95"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
 
+      {/* Mobile Slide-Over Menu Drawer (Exposes all Ecosystem Destinations cleanly) */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
+          <div
+            className="flex-1 bg-slate-900/40 backdrop-blur-[2px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="flex w-[300px] max-w-[86vw] flex-col border-l border-slate-200 bg-white shadow-xl">
+            <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4">
+              <span className="font-display text-sm font-extrabold text-[#172B4D]">Maruti Dreamkits</span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Close navigation menu"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-1 overflow-y-auto p-3">
+              {desktopNav.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold ${
+                    isActive(item.href)
+                      ? 'bg-[#EDF4FF] text-[#145DA0]'
+                      : 'text-[#172B4D] hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                </Link>
+              ))}
+
+              <div className="mt-4 rounded-2xl bg-[#172B4D] p-4 text-white">
+                <p className="text-[11px] font-semibold text-teal-300">Are you a Homecare Agency?</p>
+                <p className="mt-1 text-xs text-slate-200">
+                  Manage nurses, care plans, vitals, and operations with DreamCare OS.
+                </p>
+                <Link
+                  href="/dreamcare-os"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-white text-xs font-bold text-[#172B4D]"
+                >
+                  Explore DreamCare OS
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-slate-200 p-4">
+              <Link
+                href={portalHref}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex h-10 w-full items-center justify-center rounded-xl bg-[#145DA0] text-xs font-bold text-white"
+              >
+                {user ? tr('Open Portal', 'पोर्टल खोलें') : tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
+              </Link>
+              {!user && (
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex h-10 w-full items-center justify-center rounded-xl border border-slate-300 text-xs font-bold text-[#172B4D]"
+                >
+                  {tr('Login', 'लॉगिन')}
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 pb-24 md:pb-0">{children}</main>
 
-      {/* Quiet Footer (Desktop + below content on mobile) */}
+      {/* Ecosystem 3-Audience Footer */}
       <footer className="border-t border-slate-200 bg-white pb-24 md:pb-0">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <p className="text-xs font-medium text-[#4A5D75]">
-            © {new Date().getFullYear()} Maruti Dreamkits · {tr('Nurse Portal', 'नर्स पोर्टल')}
-          </p>
-          <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#4A5D75]">
-            <Link href="/how-it-works" className="hover:text-[#145DA0]">
-              {tr('How It Works', 'कैसे काम करता है')}
-            </Link>
-            <Link href="/documents-required" className="hover:text-[#145DA0]">
-              {tr('Documents', 'दस्तावेज़')}
-            </Link>
-            <Link href="/login" className="hover:text-[#145DA0]">
-              {tr('Sign In', 'साइन इन')}
-            </Link>
-            <a
-              href="https://marutidreamkits.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#145DA0] hover:underline"
-            >
-              marutidreamkits.com
-              <ExternalLink className="h-3 w-3" />
-            </a>
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
+            <div className="space-y-3 md:col-span-4">
+              <BrandMark />
+              <p className="max-w-xs text-xs leading-relaxed text-[#4A5D75]">
+                {tr(
+                  'Connecting verified nurses, families seeking trusted homecare, and homecare agencies powered by DreamCare OS.',
+                  'सत्यापित नर्सों, परिवारों और होमकेयर एजेंसियों को जोड़ने वाला मारुति ड्रीमकिट्स इकोसिस्टम।'
+                )}
+              </p>
+              <a
+                href="https://marutidreamkits.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#145DA0] hover:underline"
+              >
+                marutidreamkits.com
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 md:col-span-8">
+              <div>
+                <h3 className="font-display text-xs font-extrabold tracking-wider text-[#172B4D] uppercase">
+                  For Nurses
+                </h3>
+                <ul className="mt-3 space-y-2 text-xs font-medium text-[#4A5D75]">
+                  <li>
+                    <Link href="/register" className="hover:text-[#145DA0]">
+                      Join as a Nurse
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/how-it-works" className="hover:text-[#145DA0]">
+                      How It Works
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/documents-required" className="hover:text-[#145DA0]">
+                      Verification
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/login" className="hover:text-[#145DA0]">
+                      Login
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h3 className="font-display text-xs font-extrabold tracking-wider text-[#172B4D] uppercase">
+                  For Families
+                </h3>
+                <ul className="mt-3 space-y-2 text-xs font-medium text-[#4A5D75]">
+                  <li>
+                    <Link href="/homecare-services" className="hover:text-[#145DA0]">
+                      Homecare Services
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/homecare-services" className="hover:text-[#145DA0]">
+                      Care Specialties
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/homecare-services#care-enquiry" className="hover:text-[#145DA0]">
+                      Submit Care Enquiry
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="col-span-2 sm:col-span-1">
+                <h3 className="font-display text-xs font-extrabold tracking-wider text-[#172B4D] uppercase">
+                  For Agencies
+                </h3>
+                <ul className="mt-3 space-y-2 text-xs font-medium text-[#4A5D75]">
+                  <li>
+                    <Link href="/dreamcare-os" className="hover:text-[#145DA0]">
+                      DreamCare OS
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/dreamcare-os#features" className="hover:text-[#145DA0]">
+                      Platform Features
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/dreamcare-os#white-label" className="hover:text-[#145DA0]">
+                      White-label Solutions
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/dreamcare-os#demo-form" className="hover:text-[#145DA0]">
+                      Request a Demo
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-8 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-medium text-slate-500">
+              © {new Date().getFullYear()} Maruti Dreamkits · Home Healthcare Ecosystem
+            </p>
+            <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#4A5D75]">
+              <Link href="/about" className="hover:text-[#145DA0]">
+                About Us
+              </Link>
+              <Link href="/contact" className="hover:text-[#145DA0]">
+                Contact
+              </Link>
+              <Link href="/privacy" className="hover:text-[#145DA0]">
+                Privacy Policy
+              </Link>
+              <Link href="/terms" className="hover:text-[#145DA0]">
+                Terms of Use
+              </Link>
+            </div>
           </div>
         </div>
       </footer>
@@ -238,13 +446,13 @@ export function PublicShell({ children }: { children: ReactNode }) {
           </Link>
 
           <Link
-            href="/how-it-works"
+            href="/homecare-services"
             className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-              isActive('/how-it-works') ? 'text-[#145DA0]' : 'text-slate-500'
+              isActive('/homecare-services') ? 'text-[#145DA0]' : 'text-slate-500'
             }`}
           >
-            <Compass className="h-5 w-5" />
-            <span>{tr('Steps', 'चरण')}</span>
+            <HeartPulse className="h-5 w-5" />
+            <span>{tr('Care', 'सेवाएं')}</span>
           </Link>
 
           {/* Raised Center Primary Action Button (Onsurity Signature) */}
@@ -262,24 +470,23 @@ export function PublicShell({ children }: { children: ReactNode }) {
           </Link>
 
           <Link
-            href="/documents-required"
+            href="/dreamcare-os"
             className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-              isActive('/documents-required') ? 'text-[#145DA0]' : 'text-slate-500'
+              isActive('/dreamcare-os') ? 'text-[#145DA0]' : 'text-slate-500'
             }`}
           >
-            <FileText className="h-5 w-5" />
-            <span>{tr('Docs', 'दस्तावेज़')}</span>
+            <Building2 className="h-5 w-5" />
+            <span>{tr('Agencies', 'एजेंसी')}</span>
           </Link>
 
-          <Link
-            href={user ? portalHref : '/login'}
-            className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-              isActive('/login') ? 'text-[#145DA0]' : 'text-slate-500'
-            }`}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-slate-500"
           >
-            <UserRound className="h-5 w-5" />
-            <span>{user ? tr('Me', 'प्रोफ़ाइल') : tr('Sign In', 'लॉगिन')}</span>
-          </Link>
+            <Menu className="h-5 w-5" />
+            <span>{tr('More', 'मेनू')}</span>
+          </button>
         </div>
       </nav>
     </div>
@@ -315,6 +522,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     { href: '/admin/dashboard', label: tr('Overview', 'ओवरव्यू'), icon: LayoutDashboard },
     { href: '/admin/applications', label: tr('Nurse Applications', 'नर्स आवेदन'), icon: Users },
     { href: '/admin/duties', label: tr('Match & Duties', 'मैचिंग और ड्यूटी'), icon: BriefcaseMedical },
+    ...(isAdmin ? [{ href: '/admin/enquiries', label: tr('Enquiries', 'पूछताछ'), icon: Inbox }] : []),
     { href: '/admin/community', label: tr('Community', 'कम्युनिटी'), icon: MessageSquare },
   ];
 

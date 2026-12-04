@@ -43,6 +43,12 @@ import {
   verifyBadgePayment,
 } from '../controllers/admin.controller';
 import { listCommunityReports, moderateCommunityPost } from '../controllers/community.controller';
+import {
+  listAdminAgencyEnquiries,
+  listAdminFamilyEnquiries,
+  updateAdminAgencyEnquiry,
+  updateAdminFamilyEnquiry,
+} from '../controllers/enquiry.controller';
 import { requireAdmin, requireReviewerOrAdmin } from '../middleware/auth.middleware';
 
 export const adminRouter = Router();
@@ -96,3 +102,9 @@ adminRouter.post('/support/:ticketId/reply', requireAdmin, replySupportTicket);
 adminRouter.get('/staff', requireAdmin, listStaffUsers);
 adminRouter.post('/staff', requireAdmin, createStaffUser);
 adminRouter.patch('/staff/:userId/role', requireAdmin, updateStaffUserRole);
+
+// Strictly Admin-only DreamCare OS agency demo & confidential family care enquiries
+adminRouter.get('/enquiries/agency-demo', requireAdmin, listAdminAgencyEnquiries);
+adminRouter.patch('/enquiries/agency-demo/:id', requireAdmin, updateAdminAgencyEnquiry);
+adminRouter.get('/enquiries/family-care', requireAdmin, listAdminFamilyEnquiries);
+adminRouter.patch('/enquiries/family-care/:id', requireAdmin, updateAdminFamilyEnquiry);

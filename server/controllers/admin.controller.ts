@@ -77,6 +77,7 @@ export const getAdminMetrics = asyncHandler(async (req: AuthenticatedRequest, re
     q: String(req.query.q || ''),
     auditRole: String(req.query.auditRole || ''),
     auditAction: String(req.query.auditAction || ''),
+    includeEnquiries: req.user!.role === 'admin',
   });
   res.json({
     ok: true,

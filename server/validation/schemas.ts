@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import {
   ADMIN_MESSAGE_CATEGORIES,
+  AGENCY_ENQUIRY_STATUSES,
+  AGENCY_INTEREST_OPTIONS,
+  AGENCY_ORG_TYPES,
   APPLICATION_STATUSES,
   BADGE_STATUSES,
   CLINICAL_RECOMMENDATIONS,
@@ -9,6 +12,9 @@ import {
   DUTY_RISK_CLASSIFICATIONS,
   DUTY_STATUSES,
   FAMILY_AGREEMENT_STATUSES,
+  FAMILY_CARE_CATEGORIES,
+  FAMILY_DUTY_TYPES,
+  FAMILY_ENQUIRY_STATUSES,
   POLICE_STATUSES,
   PROFILE_STATUSES,
   SCREENING_REVIEW_STATUSES,
@@ -441,6 +447,72 @@ export const reportCommunityPostSchema = z.object({
 export const moderateCommunityPostSchema = z.object({
   action: z.enum(['approve', 'hide', 'dismiss_reports']),
   notes: z.string().trim().min(4, 'Moderation notes (4+ characters) are required.').max(1000),
+});
+
+export const agencyDemoEnquirySchema = z.object({
+  full_name: z.string().trim().min(2, 'Please enter your full name.').max(120),
+  organisation_name: z.string().trim().min(2, 'Please enter your organisation or agency name.').max(160),
+  work_email: z.string().trim().toLowerCase().email('Please enter a valid work email address.').max(160),
+  mobile: z
+    .string()
+    .transform((v) => v.replace(/\D/g, '').slice(-10))
+    .refine((v) => v.length === 10, 'Please enter a valid 10-digit mobile number.'),
+  city: z.string().trim().min(2, 'Please enter your city.').max(100),
+  organisation_type: z.enum(AGENCY_ORG_TYPES, { message: 'Please select a valid organisation type.' }),
+  approx_patients: z.string().trim().min(1, 'Please select approximate patients managed.').max(60),
+  approx_nurses: z.string().trim().min(1, 'Please select approximate nurses / caregivers.').max(60),
+  interested_in: z.enum(AGENCY_INTEREST_OPTIONS, { message: 'Please select what you are interested in.' }),
+  message: z.string().trim().max(2000).optional().default(''),
+  website: z.string().max(200).optional().default(''), // Hidden honeypot field
+});
+
+export const updateAgencyEnquirySchema = z.object({
+  status: z.enum(AGENCY_ENQUIRY_STATUSES).optional(),
+  demo_scheduled_date: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(v), 'Demo date must be YYYY-MM-DD.')
+    .optional(),
+  internal_notes: z.string().trim().max(3000).optional(),
+});
+
+export const familyCareEnquirySchema = z.object({
+  full_name: z.string().trim().min(2, 'Please enter your full name.').max(120),
+  mobile: z
+    .string()
+    .transform((v) => v.replace(/\D/g, '').slice(-10))
+    .refine((v) => v.length === 10, 'Please enter a valid 10-digit mobile number.'),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(160)
+    .optional()
+    .default('')
+    .refine((v) => v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Please enter a valid email address.'),
+  city_locality: z.string().trim().min(2, 'Please enter your city and locality.').max(160),
+  patient_care_requirement: z
+    .string()
+    .trim()
+    .min(10, 'Please briefly describe the patient care requirement (at least 10 characters).')
+    .max(2000),
+  required_care_category: z.enum(FAMILY_CARE_CATEGORIES, { message: 'Please select a care category.' }),
+  expected_start_date: z
+    .string()
+    .trim()
+    .max(30)
+    .optional()
+    .default('')
+    .refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Expected start date must be YYYY-MM-DD.'),
+  preferred_duty_type: z.enum(FAMILY_DUTY_TYPES, { message: 'Please select a preferred duty type.' }),
+  message: z.string().trim().max(2000).optional().default(''),
+  website: z.string().max(200).optional().default(''), // Hidden honeypot field
+});
+
+export const updateFamilyEnquirySchema = z.object({
+  status: z.enum(FAMILY_ENQUIRY_STATUSES).optional(),
+  internal_notes: z.string().trim().max(3000).optional(),
 });
 
 export function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {

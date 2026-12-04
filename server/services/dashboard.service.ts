@@ -7,6 +7,7 @@ export interface AdminDashboardFilters {
   q?: string;
   auditRole?: string;
   auditAction?: string;
+  includeEnquiries?: boolean;
 }
 
 export interface AdminDashboardMetrics {
@@ -45,6 +46,10 @@ export interface AdminDashboardMetrics {
   openSupportTickets: number;
   highRiskOpportunities: number;
   clinicalReviewsPending: number;
+  agencyEnquiriesNew?: number;
+  agencyEnquiriesTotal?: number;
+  familyEnquiriesNew?: number;
+  familyEnquiriesTotal?: number;
   staffCounts: {
     admins: number;
     clinicalReviewers: number;
@@ -200,6 +205,19 @@ export function getAdminDashboardData(filters: AdminDashboardFilters = {}) {
 
   const openSupportTickets = scalarCount("SELECT COUNT(*) as c FROM support_messages WHERE status = 'Open'");
 
+  const agencyEnquiriesNew = filters.includeEnquiries
+    ? scalarCount("SELECT COUNT(*) as c FROM agency_demo_enquiries WHERE status = 'New'")
+    : undefined;
+  const agencyEnquiriesTotal = filters.includeEnquiries
+    ? scalarCount('SELECT COUNT(*) as c FROM agency_demo_enquiries')
+    : undefined;
+  const familyEnquiriesNew = filters.includeEnquiries
+    ? scalarCount("SELECT COUNT(*) as c FROM family_care_enquiries WHERE status = 'New'")
+    : undefined;
+  const familyEnquiriesTotal = filters.includeEnquiries
+    ? scalarCount('SELECT COUNT(*) as c FROM family_care_enquiries')
+    : undefined;
+
   const admins = scalarCount("SELECT COUNT(*) as c FROM users WHERE role = 'admin' AND is_active = 1");
   const clinicalReviewers = scalarCount(
     "SELECT COUNT(*) as c FROM users WHERE role = 'clinical_reviewer' AND is_active = 1"
@@ -299,6 +317,14 @@ export function getAdminDashboardData(filters: AdminDashboardFilters = {}) {
     openSupportTickets,
     highRiskOpportunities,
     clinicalReviewsPending,
+    ...(filters.includeEnquiries
+      ? {
+          agencyEnquiriesNew,
+          agencyEnquiriesTotal,
+          familyEnquiriesNew,
+          familyEnquiriesTotal,
+        }
+      : {}),
     staffCounts: { admins, clinicalReviewers },
     profileStatusBreakdown,
     verificationStatusBreakdown,

@@ -245,6 +245,22 @@ export function AdminDashboardPage() {
     { label: 'Shortlisted Nurses', value: m.shortlistedNurses ?? 0, href: '/admin/duties', accent: 'text-teal-700' },
     { label: 'Pending Duty Offers', value: m.pendingDutyOffers ?? 0, href: '/admin/duties', accent: 'text-[#145DA0]' },
     { label: 'Confirmed Assignments', value: m.confirmedAssignments ?? 0, href: '/admin/duties', accent: 'text-emerald-700' },
+    ...(isAdmin
+      ? [
+          {
+            label: 'New Agency Demos',
+            value: m.agencyEnquiriesNew ?? 0,
+            href: '/admin/enquiries?tab=agency',
+            accent: 'text-[#145DA0]',
+          },
+          {
+            label: 'New Family Care Enquiries',
+            value: m.familyEnquiriesNew ?? 0,
+            href: '/admin/enquiries?tab=family',
+            accent: 'text-[#1BA39C]',
+          },
+        ]
+      : []),
   ];
 
   return (

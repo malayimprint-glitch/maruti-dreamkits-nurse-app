@@ -109,6 +109,17 @@ const STATUS_STYLES: Record<string, string> = {
   Revoked: 'bg-red-50 text-red-800 border-red-200',
   Declined: 'bg-red-50 text-red-800 border-red-200',
   High: 'bg-red-50 text-red-800 border-red-200',
+  New: 'bg-blue-50 text-[#145DA0] border-blue-200',
+  Contacted: 'bg-teal-50 text-teal-800 border-teal-200',
+  'Demo Scheduled': 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  'Demo Completed': 'bg-teal-50 text-teal-800 border-teal-200',
+  'Proposal Sent': 'bg-amber-50 text-amber-800 border-amber-200',
+  Converted: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Not Proceeding': 'bg-slate-100 text-slate-600 border-slate-200',
+  'Requirement Under Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Professional Search': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Coordination in Progress': 'bg-teal-50 text-teal-800 border-teal-200',
+  Closed: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 
 export function StatusBadge({ status }: { status: string }) {
