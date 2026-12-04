@@ -169,6 +169,110 @@ export const DEFAULT_MATCHING_WEIGHTS = {
   performance: 5,
 } as const;
 
+export const ASSIGNMENT_STATUSES = [
+  'Confirmed',
+  'Upcoming',
+  'Active',
+  'On Hold',
+  'Completed',
+  'Cancelled',
+  'Disputed',
+] as const;
+export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+
+export const CARE_TASK_CATALOG = [
+  { key: 'physiotherapy', label: 'Physiotherapy', defaultTime: '09:00' },
+  { key: 'swallow_therapy', label: 'Swallow Therapy', defaultTime: '10:00' },
+  { key: 'nebulisation', label: 'Nebulisation', defaultTime: '08:30' },
+  { key: 'medication_assistance', label: 'Medication Assistance (Authorised)', defaultTime: '08:00' },
+  { key: 'sponge_bath', label: 'Sponge Bath & Hygiene', defaultTime: '07:30' },
+  { key: 'motion', label: 'Motion / Bowel & Bladder Care', defaultTime: '07:00' },
+  { key: 'laundry', label: 'Patient Linen & Laundry', defaultTime: '11:00' },
+  { key: 'seating', label: 'Seating & Positioning', defaultTime: '12:00' },
+  { key: 'mobility_assistance', label: 'Mobility & Transfer Assistance', defaultTime: '16:00' },
+  { key: 'other_care', label: 'Other Admin-Configured Care Activity', defaultTime: '14:00' },
+] as const;
+
+export const CARE_TASK_STATUSES = [
+  'Pending',
+  'Completed',
+  'Partially Completed',
+  'Not Completed',
+  'Skipped - Exception',
+] as const;
+export type CareTaskStatus = (typeof CARE_TASK_STATUSES)[number];
+
+export const VITAL_TYPES = [
+  {
+    key: 'blood_pressure',
+    label: 'Blood Pressure',
+    unit: 'mmHg',
+    placeholder: 'e.g. 120/80',
+    normalRange: '90/60 – 140/90 mmHg',
+  },
+  {
+    key: 'pulse',
+    label: 'Pulse Rate',
+    unit: 'bpm',
+    placeholder: 'e.g. 76',
+    normalRange: '55 – 105 bpm',
+  },
+  {
+    key: 'temperature',
+    label: 'Temperature',
+    unit: '°F',
+    placeholder: 'e.g. 98.6',
+    normalRange: '96.5 – 99.8 °F',
+  },
+  {
+    key: 'oxygen_saturation',
+    label: 'Oxygen Saturation (SpO2)',
+    unit: '%',
+    placeholder: 'e.g. 98',
+    normalRange: '94 – 100 %',
+  },
+  {
+    key: 'blood_glucose',
+    label: 'Blood Glucose (RBS)',
+    unit: 'mg/dL',
+    placeholder: 'e.g. 110',
+    normalRange: '70 – 200 mg/dL',
+  },
+  {
+    key: 'respiratory_rate',
+    label: 'Respiratory Rate',
+    unit: 'breaths/min',
+    placeholder: 'e.g. 16',
+    normalRange: '12 – 22 breaths/min',
+  },
+  {
+    key: 'other_vital',
+    label: 'Other Configured Measurement',
+    unit: '',
+    placeholder: 'Enter measurement & unit',
+    normalRange: 'Per care plan',
+  },
+] as const;
+export type VitalTypeKey = (typeof VITAL_TYPES)[number]['key'];
+
+export const CARE_NOTE_TYPES = [
+  'Daily Observation',
+  'Care Update',
+  'Shift Handover',
+  'Incident',
+  'Admin Attention',
+] as const;
+export type CareNoteType = (typeof CARE_NOTE_TYPES)[number];
+
+export const COMMUNITY_REPORT_REASONS = [
+  'Patient-Identifying Information (Privacy Breach)',
+  'Phone Number / Direct Solicitation',
+  'Unsafe or Unverified Medical Advice',
+  'Abusive or Unprofessional Content',
+  'Spam or Off-Topic',
+] as const;
+export type CommunityReportReason = (typeof COMMUNITY_REPORT_REASONS)[number];
+
 export const DOCUMENT_TYPES = [
   {
     key: 'government_id',

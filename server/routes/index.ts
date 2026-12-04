@@ -4,11 +4,16 @@ import {
   APPLICATION_STATUSES,
   ASSESSMENT_CENTRES,
   ASSESSMENT_SLOTS,
+  ASSIGNMENT_STATUSES,
   BADGE_STATUSES,
   BUSINESS_TIMEZONE,
   CARE_MODES,
+  CARE_NOTE_TYPES,
+  CARE_TASK_CATALOG,
+  CARE_TASK_STATUSES,
   CLINICAL_RECOMMENDATIONS,
   COMMUNITY_CATEGORIES,
+  COMMUNITY_REPORT_REASONS,
   DOCUMENT_TYPES,
   DUTY_FREQUENCIES,
   DUTY_RISK_CLASSIFICATIONS,
@@ -25,6 +30,7 @@ import {
   SKILL_CATALOG,
   USER_ROLES,
   VERIFICATION_STATUSES,
+  VITAL_TYPES,
   WORKING_DAYS,
 } from '../config/constants';
 import { listVerificationRulesController } from '../controllers/admin.controller';
@@ -34,6 +40,7 @@ import { getEnvAdminPasscode, isAdminClaimed } from '../services/auth.service';
 import { getSubscriptionPlans } from '../services/marketplace.service';
 import { getMatchingWeights, getPlatformSettings } from '../services/settings.service';
 import { adminRouter } from './admin.routes';
+import { assignmentRouter } from './assignment.routes';
 import { authRouter } from './auth.routes';
 import { communityRouter } from './community.routes';
 import { nurseRouter } from './nurse.routes';
@@ -86,12 +93,20 @@ apiRouter.get('/meta', (_req, res) => {
       application: APPLICATION_STATUSES,
       formalOffer: FORMAL_OFFER_STATUSES,
       familyAgreement: FAMILY_AGREEMENT_STATUSES,
+      assignment: ASSIGNMENT_STATUSES,
+      careTask: CARE_TASK_STATUSES,
       police: POLICE_STATUSES,
       badge: BADGE_STATUSES,
       skillAssessment: SKILL_ASSESSMENT_STATUSES,
       screeningReview: SCREENING_REVIEW_STATUSES,
       clinicalRecommendations: CLINICAL_RECOMMENDATIONS,
     },
+    assignmentStatuses: ASSIGNMENT_STATUSES,
+    careTaskCatalog: CARE_TASK_CATALOG,
+    careTaskStatuses: CARE_TASK_STATUSES,
+    vitalTypes: VITAL_TYPES,
+    careNoteTypes: CARE_NOTE_TYPES,
+    communityReportReasons: COMMUNITY_REPORT_REASONS,
     workingDays: WORKING_DAYS,
     documentTypes: DOCUMENT_TYPES,
     skills: SKILL_CATALOG,
@@ -110,5 +125,6 @@ apiRouter.get('/verification-rules', requireAuth, listVerificationRulesControlle
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/', nurseRouter);
+apiRouter.use('/', assignmentRouter);
 apiRouter.use('/', communityRouter);
 apiRouter.use('/admin', adminRouter);

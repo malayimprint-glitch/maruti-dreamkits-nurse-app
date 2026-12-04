@@ -300,6 +300,18 @@ const PII_REGEXES: { label: string; regex: RegExp }[] = [
   { label: 'Email address', regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/ },
   { label: 'Aadhaar-like 12-digit ID', regex: /\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/ },
   { label: 'PAN number', regex: /\b[A-Z]{5}\d{4}[A-Z]\b/ },
+  {
+    label: 'Patient-identifying name or record ID',
+    regex: /\b(?:[Pp]atient(?:\s+[Nn]ame)?|[Mm]rs?\.|[Mm]s\.|[Ss]hri|[Ss]mt)\s*[:\-]?\s*[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b/,
+  },
+  {
+    label: 'Hospital MRN / UHID / IPD / Bed number',
+    regex: /\b(?:uhid|mrn|ipd|opd|(?:bed|room)(?:\s*(?:no\.?|number|#))?)\s*[:#\-]?\s+(?=[A-Z0-9-]*\d)[A-Z0-9-]{2,}\b/i,
+  },
+  {
+    label: 'Specific residential address',
+    regex: /\b(?:flat|apt|apartment|house|bungalow|plot|villa)\s*(?:no\.?|number|#)?\s*\d+[A-Z]?\b/i,
+  },
 ];
 
 export async function moderateCommunityContent(params: {
@@ -311,7 +323,7 @@ export async function moderateCommunityContent(params: {
     if (rule.regex.test(combined)) {
       return {
         allowed: false,
-        reason: `Blocked for nurse & patient safety: ${rule.label} detected. Never share phone numbers, emails, IDs, or private contact details in the community.`,
+        reason: `Blocked for nurse & patient safety: ${rule.label} detected. Never share patient names, hospital IDs, residential addresses, phone numbers, emails, or private contact details in the community.`,
       };
     }
   }

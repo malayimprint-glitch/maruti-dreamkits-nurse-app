@@ -1601,6 +1601,284 @@ const MIGRATIONS: MigrationRecord[] = [
       }
     },
   },
+  {
+    id: '007_assignments_care_workspace_and_moderation',
+    description:
+      'Add confirmed assignments lifecycle, assignment-based care workspace (tasks, vitals, immutable care notes + amendments), family-facing structured linkage, and community reporting/moderation.',
+    run() {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          // 1. Confirmed Assignments table (1-to-1 with Admin-confirmed duty offer, linked to structured patient ref)
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS assignments (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              assignment_ref TEXT UNIQUE NOT NULL,
+              duty_id INTEGER NOT NULL,
+              offer_id INTEGER UNIQUE NOT NULL,
+              nurse_id INTEGER NOT NULL,
+              patient_ref_code TEXT NOT NULL,
+              care_category TEXT NOT NULL DEFAULT 'Home Nursing Care',
+              care_mode TEXT NOT NULL DEFAULT '12-Hour Duty',
+              authorised_care_summary TEXT NOT NULL DEFAULT '',
+              general_location TEXT NOT NULL DEFAULT '',
+              city TEXT NOT NULL DEFAULT '',
+              shift_timing TEXT NOT NULL DEFAULT '',
+              duty_frequency TEXT NOT NULL DEFAULT '',
+              start_date TEXT NOT NULL DEFAULT '',
+              end_date TEXT NOT NULL DEFAULT '',
+              compensation_display TEXT NOT NULL DEFAULT '',
+              show_compensation INTEGER NOT NULL DEFAULT 1,
+              status TEXT NOT NULL DEFAULT 'Confirmed' CHECK(status IN (
+                'Confirmed', 'Upcoming', 'Active', 'On Hold', 'Completed', 'Cancelled', 'Disputed'
+              )),
+              admin_support_contact TEXT NOT NULL DEFAULT 'Maruti Dreamkits Care Desk • Help & Support Portal',
+              care_plan_json TEXT NOT NULL DEFAULT '{}',
+              emergency_escalation_instructions TEXT NOT NULL DEFAULT 'In case of clinical deterioration, abnormal vital readings, fall, or emergency: keep patient safe, alert family on site immediately, call 108/emergency medical services where urgent, and notify Maruti Dreamkits Admin Desk via Support & Incident Log.',
+              workspace_access_revoked_at TEXT DEFAULT NULL,
+              confirmed_by INTEGER DEFAULT NULL,
+              confirmed_at TEXT NOT NULL DEFAULT (datetime('now')),
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (duty_id) REFERENCES duties(id) ON DELETE CASCADE,
+              FOREIGN KEY (offer_id) REFERENCES duty_offers(id) ON DELETE CASCADE,
+              FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (confirmed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          // 2. Assignment lifecycle status transition history
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS assignment_status_history (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              assignment_id INTEGER NOT NULL,
+              previous_status TEXT NOT NULL DEFAULT '',
+              new_status TEXT NOT NULL CHECK(new_status IN (
+                'Confirmed', 'Upcoming', 'Active', 'On Hold', 'Completed', 'Cancelled', 'Disputed'
+              )),
+              changed_by INTEGER DEFAULT NULL,
+              changed_by_name TEXT NOT NULL DEFAULT 'System',
+              changed_by_role TEXT NOT NULL DEFAULT 'admin',
+              reason TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+              FOREIGN KEY (changed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          // 3. Configurable daily care tasks per assignment
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS assignment_care_tasks (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              assignment_id INTEGER NOT NULL,
+              patient_ref_code TEXT NOT NULL,
+              task_date TEXT NOT NULL,
+              task_key TEXT NOT NULL DEFAULT 'other_care',
+              task_label TEXT NOT NULL,
+              scheduled_time TEXT NOT NULL DEFAULT '09:00',
+              completion_status TEXT NOT NULL DEFAULT 'Pending' CHECK(completion_status IN (
+                'Pending', 'Completed', 'Partially Completed', 'Not Completed', 'Skipped - Exception'
+              )),
+              actual_completion_time TEXT DEFAULT NULL,
+              nurse_remarks TEXT NOT NULL DEFAULT '',
+              exception_reason TEXT NOT NULL DEFAULT '',
+              completed_by_nurse_id INTEGER DEFAULT NULL,
+              is_admin_configured INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+              FOREIGN KEY (completed_by_nurse_id) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          // 4. Vital signs records linked to assignment, patient_ref_code & nurse_id
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS assignment_vitals (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              assignment_id INTEGER NOT NULL,
+              patient_ref_code TEXT NOT NULL,
+              nurse_id INTEGER NOT NULL,
+              recorded_date TEXT NOT NULL,
+              recorded_time TEXT NOT NULL,
+              vital_type TEXT NOT NULL,
+              vital_label TEXT NOT NULL,
+              recorded_value TEXT NOT NULL,
+              unit TEXT NOT NULL DEFAULT '',
+              systolic REAL DEFAULT NULL,
+              diastolic REAL DEFAULT NULL,
+              numeric_value REAL DEFAULT NULL,
+              is_unusual INTEGER NOT NULL DEFAULT 0,
+              flag_reason TEXT NOT NULL DEFAULT '',
+              remarks TEXT NOT NULL DEFAULT '',
+              reviewed_by INTEGER DEFAULT NULL,
+              reviewed_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+              FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          // 5. Immutable care notes (Daily observations, Care updates, Shift handover, Incidents, Admin Attention)
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS assignment_care_notes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              assignment_id INTEGER NOT NULL,
+              patient_ref_code TEXT NOT NULL,
+              nurse_id INTEGER NOT NULL,
+              author_name TEXT NOT NULL,
+              author_role TEXT NOT NULL DEFAULT 'nurse',
+              note_type TEXT NOT NULL CHECK(note_type IN (
+                'Daily Observation', 'Care Update', 'Shift Handover', 'Incident', 'Admin Attention'
+              )),
+              title TEXT NOT NULL,
+              content TEXT NOT NULL,
+              requires_admin_attention INTEGER NOT NULL DEFAULT 0,
+              is_incident INTEGER NOT NULL DEFAULT 0,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+              FOREIGN KEY (nurse_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+          `);
+
+          // 6. Append-only amendment history for clinical care notes (no silent overwrites)
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS assignment_note_amendments (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              note_id INTEGER NOT NULL,
+              assignment_id INTEGER NOT NULL,
+              amended_by INTEGER NOT NULL,
+              amended_by_name TEXT NOT NULL,
+              amended_by_role TEXT NOT NULL,
+              amendment_reason TEXT NOT NULL,
+              amended_content TEXT NOT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (note_id) REFERENCES assignment_care_notes(id) ON DELETE CASCADE,
+              FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+              FOREIGN KEY (amended_by) REFERENCES users(id) ON DELETE CASCADE
+            );
+          `);
+
+          // 7. Community content reporting & moderation queue
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS community_reports (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              post_id INTEGER NOT NULL,
+              reporter_id INTEGER NOT NULL,
+              reporter_name TEXT NOT NULL,
+              reason TEXT NOT NULL,
+              details TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'Open' CHECK(status IN (
+                'Open', 'Reviewed - Kept', 'Reviewed - Hidden', 'Dismissed'
+              )),
+              reviewed_by INTEGER DEFAULT NULL,
+              reviewed_at TEXT DEFAULT NULL,
+              moderator_notes TEXT NOT NULL DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (post_id) REFERENCES community_posts(id) ON DELETE CASCADE,
+              FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+          `);
+
+          // Backfill confirmed offers into assignments table if any already exist
+          const confirmedOffers = db
+            .prepare(
+              `SELECT o.*, d.duty_code, d.title, d.care_type, d.care_mode, d.duty_frequency,
+                      d.locality, d.city, d.shift_type, d.start_date, d.duration_days,
+                      d.daily_payout, d.show_compensation, d.care_notes, d.special_instructions
+               FROM duty_offers o
+               JOIN duties d ON d.id = o.duty_id
+               WHERE o.status IN ('Assignment Confirmed', 'Confirmed')
+                 AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.offer_id = o.id)`
+            )
+            .all() as any[];
+
+          const todayIso = new Date().toISOString().slice(0, 10);
+          for (const co of confirmedOffers) {
+            const startMs = Date.parse(co.start_date || todayIso);
+            const duration = Math.max(1, Number(co.duration_days || 7));
+            const endDate = Number.isFinite(startMs)
+              ? new Date(startMs + (duration - 1) * 86400000).toISOString().slice(0, 10)
+              : todayIso;
+            const ref = `ASG-${new Date().getFullYear()}-${String(co.id).padStart(4, '0')}`;
+            const patientRef = `PAT-${new Date().getFullYear()}-${String(co.duty_id).padStart(4, '0')}`;
+            const comp =
+              Number(co.show_compensation ?? 1) === 1
+                ? `₹${Number(co.daily_payout || 0).toLocaleString('en-IN')}/day`
+                : 'Confirmed with Admin Desk';
+            const initialStatus =
+              co.start_date && co.start_date <= todayIso && endDate >= todayIso ? 'Active' : 'Confirmed';
+            const carePlan = JSON.stringify({
+              summary: co.care_notes || `Authorised ${co.care_type} home care plan`,
+              shiftInstructions: co.special_instructions || co.offer_conditions || 'Follow standard Maruti Dreamkits home-care handover protocol.',
+              configuredVitals: ['blood_pressure', 'pulse', 'temperature', 'oxygen_saturation'],
+              configuredTasks: ['medication_assistance', 'sponge_bath', 'mobility_assistance', 'seating'],
+            });
+
+            const info = db
+              .prepare(
+                `INSERT INTO assignments (
+                  assignment_ref, duty_id, offer_id, nurse_id, patient_ref_code,
+                  care_category, care_mode, authorised_care_summary, general_location, city,
+                  shift_timing, duty_frequency, start_date, end_date,
+                  compensation_display, show_compensation, status, care_plan_json,
+                  confirmed_by, confirmed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`
+              )
+              .run(
+                ref,
+                co.duty_id,
+                co.id,
+                co.nurse_id,
+                patientRef,
+                co.care_type || 'Home Nursing Care',
+                co.care_mode || '12-Hour Duty',
+                co.care_notes || co.title || 'Authorised home-care duty',
+                co.locality || '',
+                co.city || '',
+                co.shift_type || '12-Hour Day',
+                co.duty_frequency || 'Continuous Shift',
+                co.start_date || todayIso,
+                endDate,
+                comp,
+                Number(co.show_compensation ?? 1),
+                initialStatus,
+                carePlan,
+                co.confirmed_by || null,
+                co.confirmed_at || null
+              );
+
+            const asgId = Number(info.lastInsertRowid);
+            db.prepare(
+              `INSERT INTO assignment_status_history (assignment_id, previous_status, new_status, changed_by, changed_by_name, changed_by_role, reason)
+               VALUES (?, '', ?, ?, 'Maruti Dreamkits Admin', 'admin', 'Backfilled from Admin-confirmed duty offer.')`
+            ).run(asgId, initialStatus, co.confirmed_by || null);
+          }
+
+          // Indexes
+          db.exec(`
+            CREATE INDEX IF NOT EXISTS idx_assignments_nurse_status ON assignments(nurse_id, status);
+            CREATE INDEX IF NOT EXISTS idx_assignments_duty ON assignments(duty_id);
+            CREATE INDEX IF NOT EXISTS idx_asg_history_asg ON assignment_status_history(assignment_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_asg_tasks_asg_date ON assignment_care_tasks(assignment_id, task_date);
+            CREATE INDEX IF NOT EXISTS idx_asg_vitals_asg ON assignment_vitals(assignment_id, recorded_date DESC, recorded_time DESC);
+            CREATE INDEX IF NOT EXISTS idx_asg_notes_asg ON assignment_care_notes(assignment_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_asg_amend_note ON assignment_note_amendments(note_id, created_at ASC);
+            CREATE INDEX IF NOT EXISTS idx_community_reports_status ON community_reports(status, created_at DESC);
+          `);
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 007: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
 ];
 
 export function runMigrations(): { applied: string[]; total: number } {

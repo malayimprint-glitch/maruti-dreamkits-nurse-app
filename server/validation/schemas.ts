@@ -374,6 +374,75 @@ export const verificationStatusUpdateSchema = z.object({
   reason: z.string().trim().min(4).max(1000),
 });
 
+export const assignmentStatusUpdateSchema = z.object({
+  status: z.enum(['Confirmed', 'Upcoming', 'Active', 'On Hold', 'Completed', 'Cancelled', 'Disputed']),
+  reason: z.string().trim().min(4, 'A written reason (4+ characters) is mandatory for assignment status updates.').max(1000),
+});
+
+export const assignmentCarePlanUpdateSchema = z.object({
+  authorised_care_summary: z.string().trim().min(5, 'Authorised care summary is required.').max(2000),
+  shift_instructions: z.string().trim().max(2000).optional().default(''),
+  emergency_escalation_instructions: z.string().trim().min(10, 'Emergency escalation instructions are required.').max(2000),
+  admin_support_contact: z.string().trim().min(4).max(300).optional(),
+  configured_vitals: z.array(z.string().trim().min(2).max(60)).optional().default(['blood_pressure', 'pulse', 'temperature', 'oxygen_saturation']),
+  tasks: z
+    .array(
+      z.object({
+        task_key: z.string().trim().min(2).max(60),
+        task_label: z.string().trim().min(2).max(160),
+        scheduled_time: z.string().trim().min(3).max(20),
+      })
+    )
+    .optional(),
+  task_date: z.string().trim().max(20).optional(),
+});
+
+export const createCareTaskSchema = z.object({
+  task_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Task date must be YYYY-MM-DD.'),
+  task_key: z.string().trim().min(2).max(60).optional().default('other_care'),
+  task_label: z.string().trim().min(2, 'Task label is required.').max(160),
+  scheduled_time: z.string().trim().min(3, 'Scheduled time is required.').max(20),
+});
+
+export const updateCareTaskSchema = z.object({
+  completion_status: z.enum(['Pending', 'Completed', 'Partially Completed', 'Not Completed', 'Skipped - Exception']),
+  actual_completion_time: z.string().trim().max(20).optional().default(''),
+  nurse_remarks: z.string().trim().max(1000).optional().default(''),
+  exception_reason: z.string().trim().max(1000).optional().default(''),
+});
+
+export const recordVitalSchema = z.object({
+  recorded_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.'),
+  recorded_time: z.string().trim().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'Time must be HH:MM.'),
+  vital_type: z.enum(['blood_pressure', 'pulse', 'temperature', 'oxygen_saturation', 'blood_glucose', 'respiratory_rate', 'other_vital']),
+  vital_label: z.string().trim().max(100).optional().default(''),
+  recorded_value: z.string().trim().min(1, 'Recorded value is required.').max(80),
+  unit: z.string().trim().max(30).optional().default(''),
+  remarks: z.string().trim().max(800).optional().default(''),
+});
+
+export const createCareNoteSchema = z.object({
+  note_type: z.enum(['Daily Observation', 'Care Update', 'Shift Handover', 'Incident', 'Admin Attention']),
+  title: z.string().trim().min(3, 'Note title must be at least 3 characters.').max(180),
+  content: z.string().trim().min(6, 'Note content must be at least 6 characters.').max(3000),
+  requires_admin_attention: z.boolean().optional().default(false),
+});
+
+export const amendCareNoteSchema = z.object({
+  amendment_reason: z.string().trim().min(4, 'Amendment reason (4+ characters) is mandatory.').max(500),
+  amended_content: z.string().trim().min(6, 'Amended clinical entry must be at least 6 characters.').max(3000),
+});
+
+export const reportCommunityPostSchema = z.object({
+  reason: z.string().trim().min(4, 'Please select a report reason.').max(200),
+  details: z.string().trim().max(1000).optional().default(''),
+});
+
+export const moderateCommunityPostSchema = z.object({
+  action: z.enum(['approve', 'hide', 'dismiss_reports']),
+  notes: z.string().trim().min(4, 'Moderation notes (4+ characters) are required.').max(1000),
+});
+
 export function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {

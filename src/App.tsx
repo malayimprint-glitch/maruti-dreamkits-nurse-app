@@ -22,6 +22,10 @@ import {
   NurseVerifiedBadgePage,
 } from '@/pages/nurse/NurseBadgeAndDutiesPages';
 import {
+  AssignmentCareWorkspacePage,
+  NurseAssignmentsPage,
+} from '@/pages/nurse/NurseAssignmentsPages';
+import {
   NurseCommunityPage,
   NurseHelpPage,
   NurseNotificationsPage,
@@ -72,6 +76,8 @@ function AppRoutes() {
       <Route path="/nurse/review-submit">{() => <ProtectedRoute roles={['nurse']} component={NurseReviewSubmitPage} />}</Route>
       <Route path="/nurse/verified-badge">{() => <ProtectedRoute roles={['nurse']} component={NurseVerifiedBadgePage} />}</Route>
       <Route path="/nurse/duties">{() => <ProtectedRoute roles={['nurse']} component={NurseDutiesPage} />}</Route>
+      <Route path="/nurse/assignments">{() => <ProtectedRoute roles={['nurse']} component={NurseAssignmentsPage} />}</Route>
+      <Route path="/nurse/assignments/:assignmentId">{() => <ProtectedRoute roles={['nurse']} component={AssignmentCareWorkspacePage} />}</Route>
       <Route path="/nurse/community">{() => <ProtectedRoute roles={['nurse']} component={NurseCommunityPage} />}</Route>
       <Route path="/nurse/notifications">{() => <ProtectedRoute roles={['nurse']} component={NurseNotificationsPage} />}</Route>
       <Route path="/nurse/help">{() => <ProtectedRoute roles={['nurse']} component={NurseHelpPage} />}</Route>
@@ -81,6 +87,7 @@ function AppRoutes() {
       <Route path="/admin/applications">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationsPage} />}</Route>
       <Route path="/admin/applications/:userId">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminApplicationDetailPage} />}</Route>
       <Route path="/admin/duties">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminDutiesPage} />}</Route>
+      <Route path="/admin/assignments/:assignmentId">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AssignmentCareWorkspacePage} />}</Route>
       <Route path="/admin/community">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={NurseCommunityPage} />}</Route>
 
       <Route component={NotFound} />

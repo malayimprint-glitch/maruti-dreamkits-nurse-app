@@ -3,12 +3,15 @@ import { Link } from 'wouter';
 import {
   Bell,
   CheckCheck,
+  Flag,
   Heart,
   HelpCircle,
   Loader2,
   MessageCircle,
   Send,
+  ShieldAlert,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
 import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
@@ -16,8 +19,12 @@ import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
 export function NurseCommunityPage() {
-  const { meta } = useAuth();
+  const { user, meta } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const isStaff = isAdmin || user?.role === 'clinical_reviewer';
+
   const [posts, setPosts] = useState<any[]>([]);
+  const [reports, setReports] = useState<any[]>([]);
   const [category, setCategory] = useState('All');
   const [loading, setLoading] = useState(true);
 
@@ -30,18 +37,37 @@ export function NurseCommunityPage() {
   const [commentDrafts, setCommentDrafts] = useState<Record<number, string>>({});
   const [commentBusyId, setCommentBusyId] = useState<number | null>(null);
 
+  // Report modal state
+  const [reportTarget, setReportTarget] = useState<any>(null);
+  const [reportReason, setReportReason] = useState('Patient-identifying details or confidentiality breach');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+
+  // Admin moderation action state
+  const [modNotes, setModNotes] = useState<Record<number, string>>({});
+  const [modBusyId, setModBusyId] = useState<number | null>(null);
+
   const loadPosts = useCallback(async () => {
     setLoading(true);
     try {
       const q = category !== 'All' ? `?category=${encodeURIComponent(category)}` : '';
-      const res = await apiRequest(`/api/community/posts${q}`);
-      setPosts(res.posts || []);
+      if (isStaff) {
+        const [postsRes, reportsRes] = await Promise.all([
+          apiRequest(`/api/community/posts${q}`),
+          apiRequest('/api/admin/community/reports'),
+        ]);
+        setPosts(postsRes.posts || []);
+        setReports(reportsRes.reports || []);
+      } else {
+        const res = await apiRequest(`/api/community/posts${q}`);
+        setPosts(res.posts || []);
+      }
     } catch (err: any) {
       setNotice({ tone: 'error', text: err?.message || 'Unable to load community feed.' });
     } finally {
       setLoading(false);
     }
-  }, [category]);
+  }, [category, isStaff]);
 
   useEffect(() => {
     void loadPosts();
@@ -68,11 +94,15 @@ export function NurseCommunityPage() {
   };
 
   const handleToggleLike = async (postId: number) => {
-    await apiRequest(`/api/community/posts/${postId}/like`, { method: 'POST' });
+    const res = await apiRequest(`/api/community/posts/${postId}/like`, { method: 'POST' });
     setPosts((prev) =>
       prev.map((p) =>
         p.id === postId
-          ? { ...p, liked: !p.liked, likes_count: p.liked ? Math.max(0, p.likes_count - 1) : p.likes_count + 1 }
+          ? {
+              ...p,
+              liked_by_me: res.liked ? 1 : 0,
+              likes_count: res.liked ? p.likes_count + 1 : Math.max(0, p.likes_count - 1),
+            }
           : p
       )
     );
@@ -84,14 +114,12 @@ export function NurseCommunityPage() {
     setCommentBusyId(postId);
     setNotice(null);
     try {
-      const res = await apiRequest(`/api/community/posts/${postId}/comments`, {
+      await apiRequest(`/api/community/posts/${postId}/comments`, {
         method: 'POST',
         body: { body },
       });
       setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
-      setPosts((prev) =>
-        prev.map((p) => (p.id === postId ? { ...p, comments: [...(p.comments || []), res.comment] } : p))
-      );
+      await loadPosts();
     } catch (err: any) {
       setNotice({ tone: 'error', text: err?.message || 'Comment blocked by safety filter.' });
     } finally {
@@ -99,7 +127,57 @@ export function NurseCommunityPage() {
     }
   };
 
+  const handleSubmitReport = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reportTarget) return;
+    setReportBusy(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest(`/api/community/posts/${reportTarget.id}/report`, {
+        method: 'POST',
+        body: { reason: reportReason, details: reportDetails },
+      });
+      setReportTarget(null);
+      setReportDetails('');
+      setNotice({ tone: 'success', text: res.message || 'Post reported for moderation review.' });
+      if (isStaff) await loadPosts();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to submit report.' });
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  const handleModeratePost = async (postId: number, action: 'approve' | 'hide' | 'dismiss_reports') => {
+    const notes = (modNotes[postId] || '').trim() || `Admin moderation decision: ${action}`;
+    setModBusyId(postId);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/admin/community/posts/${postId}/moderate`, {
+        method: 'POST',
+        body: { action, notes },
+      });
+      setNotice({
+        tone: 'success',
+        text: `Moderation action "${action}" applied to post #${postId}.`,
+      });
+      await loadPosts();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to moderate post.' });
+    } finally {
+      setModBusyId(null);
+    }
+  };
+
   const categories = ['All', ...(meta?.communityCategories || ['Nursing Tips', 'Career Guidance', 'Training', 'Safety', 'General Discussion'])];
+  const reportReasons = meta?.communityReportReasons || [
+    'Patient-identifying details or confidentiality breach',
+    'Phone number, email, or private contact shared',
+    'Unsolicited medical diagnosis or unsafe clinical advice',
+    'Harassment, spam, or unprofessional content',
+    'Other community guideline concern',
+  ];
+  const openReports = reports.filter((r) => r.status === 'Open');
 
   return (
     <WorkspaceShell>
@@ -110,10 +188,89 @@ export function NurseCommunityPage() {
         />
 
         <InlineNotice tone="info" title="Community Privacy & Patient Confidentiality Rule">
-          To protect nurses and families, all posts pass automated PII & safety checks. Never post phone numbers, email addresses, Aadhaar/ID numbers, patient names, or residential addresses.
+          To protect nurses and families, all posts pass automated PII & patient-confidentiality checks. Never post phone numbers, email addresses, Aadhaar/ID numbers, patient names, MRN/bed numbers, or residential addresses.
         </InlineNotice>
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
+
+        {/* Admin & Clinical Reviewer Moderation Queue */}
+        {isStaff && reports.length > 0 && (
+          <SurfaceCard className="border-amber-200 bg-amber-50/30 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#172B4D]">
+                <ShieldAlert className="h-4 w-4 text-amber-700" />
+                Community Moderation Reports ({openReports.length} Open / {reports.length} Total)
+              </h2>
+              {!isAdmin && (
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Read-only clinical visibility (Admin executes Hide/Approve)
+                </span>
+              )}
+            </div>
+            <div className="mt-3 space-y-3">
+              {reports.slice(0, 8).map((r) => (
+                <div key={r.id} className="rounded-lg border border-slate-200 bg-white p-3.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={r.status} />
+                      <StatusBadge status={r.post_moderation_status} />
+                      <span className="font-bold text-[#172B4D]">Post #{r.post_id}: {r.post_title}</span>
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      Reported by {r.reporter_name} • {new Date(r.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 font-semibold text-amber-900">Reason: {r.reason}</p>
+                  {r.details && <p className="mt-0.5 text-[#4A5D75]">Details: {r.details}</p>}
+                  <p className="mt-1.5 rounded bg-slate-50 p-2 text-[#4A5D75]">{r.post_body}</p>
+                  {(r.moderator_notes || r.resolution_notes) && (
+                    <p className="mt-1.5 text-[11px] text-emerald-800">
+                      <strong>Resolution ({r.reviewed_by_name}):</strong> {r.moderator_notes || r.resolution_notes}
+                    </p>
+                  )}
+
+                  {isAdmin && r.status === 'Open' && (
+                    <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-2.5 sm:flex-row sm:items-center">
+                      <input
+                        type="text"
+                        value={modNotes[r.post_id] || ''}
+                        onChange={(e) => setModNotes((prev) => ({ ...prev, [r.post_id]: e.target.value }))}
+                        placeholder="Moderation note (logged in audit trail)..."
+                        className="h-8 flex-1 rounded-lg border border-slate-300 px-2.5 text-xs"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={modBusyId === r.post_id}
+                          onClick={() => void handleModeratePost(r.post_id, 'hide')}
+                          className="h-8 rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700"
+                        >
+                          Hide Post
+                        </button>
+                        <button
+                          type="button"
+                          disabled={modBusyId === r.post_id}
+                          onClick={() => void handleModeratePost(r.post_id, 'approve')}
+                          className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                        >
+                          Keep Approved
+                        </button>
+                        <button
+                          type="button"
+                          disabled={modBusyId === r.post_id}
+                          onClick={() => void handleModeratePost(r.post_id, 'dismiss_reports')}
+                          className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </SurfaceCard>
+        )}
 
         {/* Composer */}
         <SurfaceCard className="p-5">
@@ -147,9 +304,9 @@ export function NurseCommunityPage() {
               placeholder="Share anonymized nursing guidance, assessment prep tips, or career questions..."
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                <ShieldCheck className="h-4 w-4 text-[#1BA39C]" /> Protected by automated PII & patient-safety moderation
+                <ShieldCheck className="h-4 w-4 text-[#1BA39C]" /> Protected by automated PII & patient-confidentiality moderation
               </span>
               <button
                 type="submit"
@@ -186,74 +343,162 @@ export function NurseCommunityPage() {
           <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading discussions...
           </div>
+        ) : posts.length === 0 ? (
+          <SurfaceCard className="p-10 text-center">
+            <MessageCircle className="mx-auto h-8 w-8 text-slate-300" />
+            <p className="mt-2 text-sm font-bold text-[#172B4D]">No discussions in "{category}" yet</p>
+            <p className="mt-1 text-xs text-[#4A5D75]">
+              Start a peer nursing conversation using the composer above.
+            </p>
+          </SurfaceCard>
         ) : (
           <div className="space-y-4">
-            {posts.map((post) => (
-              <SurfaceCard key={post.id} className="p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-slate-500">
-                    <span className="font-bold text-[#172B4D]">{post.author_first_name}</span> • {post.author_city} •{' '}
-                    {new Date(post.created_at).toLocaleDateString()}
+            {posts.map((post) => {
+              const liked = Boolean(post.liked_by_me);
+              return (
+                <SurfaceCard key={post.id} className="p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-slate-500">
+                      <span className="font-bold text-[#172B4D]">{post.author_first_name}</span> • {post.author_city} •{' '}
+                      {new Date(post.created_at).toLocaleDateString()}
+                    </div>
+                    <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#145DA0]">
+                      {post.category}
+                    </span>
                   </div>
-                  <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#145DA0]">
-                    {post.category}
-                  </span>
-                </div>
-                <h3 className="mt-2 text-base font-bold text-[#172B4D]">{post.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-[#4A5D75]">{post.body}</p>
+                  <h3 className="mt-2 text-base font-bold text-[#172B4D]">{post.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#4A5D75]">{post.body}</p>
 
-                <div className="mt-4 flex items-center gap-4 border-t border-slate-100 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleLike(post.id)}
-                    className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                      post.liked ? 'text-red-600' : 'text-slate-500 hover:text-[#172B4D]'
-                    }`}
-                  >
-                    <Heart className={`h-4 w-4 ${post.liked ? 'fill-current' : ''}`} />
-                    <span className="tabular-nums">{post.likes_count}</span> Helpful
-                  </button>
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                    <MessageCircle className="h-4 w-4" />
-                    <span className="tabular-nums">{post.comments?.length || 0}</span> Replies
-                  </span>
-                </div>
-
-                {/* Comments */}
-                {post.comments?.length > 0 && (
-                  <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
-                    {post.comments.map((c: any) => (
-                      <div key={c.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
-                        <span className="font-bold text-[#172B4D]">{c.author_first_name}</span>{' '}
-                        <span className="text-slate-400">({c.author_city})</span>
-                        <p className="mt-0.5 text-[#4A5D75]">{c.body}</p>
-                      </div>
-                    ))}
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleLike(post.id)}
+                        className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                          liked ? 'text-red-600' : 'text-slate-500 hover:text-[#172B4D]'
+                        }`}
+                      >
+                        <Heart className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} />
+                        <span className="tabular-nums">{post.likes_count}</span> Helpful
+                      </button>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500">
+                        <MessageCircle className="h-4 w-4" />
+                        <span className="tabular-nums">{post.comments?.length || 0}</span> Replies
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReportTarget(post);
+                        setReportReason(reportReasons[0]);
+                        setReportDetails('');
+                      }}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-amber-700"
+                    >
+                      <Flag className="h-3.5 w-3.5" /> Report
+                    </button>
                   </div>
-                )}
 
-                <div className="mt-3 flex gap-2">
-                  <input
-                    type="text"
-                    value={commentDrafts[post.id] || ''}
-                    onChange={(e) => setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))}
-                    placeholder="Write a helpful reply (no phone numbers or patient details)..."
-                    className="h-9 flex-1 rounded-lg border border-slate-300 px-3 text-xs"
-                  />
-                  <button
-                    type="button"
-                    disabled={commentBusyId === post.id}
-                    onClick={() => void handleAddComment(post.id)}
-                    className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
-                  >
-                    Reply
-                  </button>
-                </div>
-              </SurfaceCard>
-            ))}
+                  {/* Comments */}
+                  {post.comments?.length > 0 && (
+                    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                      {post.comments.map((c: any) => (
+                        <div key={c.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                          <span className="font-bold text-[#172B4D]">{c.author_first_name}</span>{' '}
+                          <span className="text-slate-400">({c.author_city})</span>
+                          <p className="mt-0.5 text-[#4A5D75]">{c.body}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={commentDrafts[post.id] || ''}
+                      onChange={(e) => setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))}
+                      placeholder="Write a helpful reply (no phone numbers or patient details)..."
+                      className="h-9 flex-1 rounded-lg border border-slate-300 px-3 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={commentBusyId === post.id}
+                      onClick={() => void handleAddComment(post.id)}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+                    >
+                      Reply
+                    </button>
+                  </div>
+                </SurfaceCard>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Report Post Modal */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#172B4D]">Report Community Post</h3>
+                <p className="mt-0.5 text-xs text-slate-500">"{reportTarget.title}"</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSubmitReport(e)} className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Reason *</label>
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                >
+                  {reportReasons.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Additional Details (Optional)</label>
+                <textarea
+                  rows={3}
+                  value={reportDetails}
+                  onChange={(e) => setReportDetails(e.target.value)}
+                  placeholder="Provide brief context for Maruti Dreamkits moderation..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReportTarget(null)}
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-amber-600 px-4 text-xs font-semibold text-white hover:bg-amber-700"
+                >
+                  {reportBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Submit Report
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </WorkspaceShell>
   );
 }
@@ -540,9 +785,15 @@ export function NurseHelpPage() {
               </button>
             </form>
 
-            {tickets.length > 0 && (
-              <div className="mt-6 border-t border-slate-200 pt-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Your Support Requests</h3>
+            <div className="mt-6 border-t border-slate-200 pt-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Your Support Requests ({tickets.length})
+              </h3>
+              {tickets.length === 0 ? (
+                <p className="mt-2.5 rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                  No support tickets submitted yet. Use the form above anytime you need help with onboarding, verification, or an active assignment.
+                </p>
+              ) : (
                 <div className="mt-2.5 space-y-2.5">
                   {tickets.map((t) => (
                     <div key={t.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
@@ -559,8 +810,8 @@ export function NurseHelpPage() {
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </SurfaceCard>
         </div>
       </div>

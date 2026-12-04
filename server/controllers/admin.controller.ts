@@ -3,6 +3,7 @@ import { type ApplicationStatus, type ProfileStatus } from '../config/constants'
 import { db, runInTransaction } from '../db/connection';
 import type { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { addAuditLog, addNotification } from '../services/audit.service';
+import { createConfirmedAssignmentFromOffer } from '../services/assignment.service';
 import { getAdminDashboardData } from '../services/dashboard.service';
 import {
   getNurseSubscriptionEntitlement,
@@ -1989,10 +1990,26 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
   const { reason, familyAgreed, familyAgreementNotes } = parseOrThrow(confirmOfferSchema, req.body);
 
   const offer = db
-    .prepare('SELECT o.*, d.duty_code, d.title FROM duty_offers o JOIN duties d ON d.id = o.duty_id WHERE o.id = ?')
+    .prepare(
+      `SELECT o.*, d.duty_code, d.title, d.care_type, d.care_mode, d.duty_frequency,
+              d.locality, d.city, d.shift_type, d.start_date, d.duration_days,
+              d.daily_payout, d.show_compensation, d.care_notes, d.special_instructions,
+              d.required_skills_json
+       FROM duty_offers o
+       JOIN duties d ON d.id = o.duty_id
+       WHERE o.id = ?`
+    )
     .get(offerId) as any;
   if (!offer) {
     throw new AppError(404, 'Offer not found.', 'NOT_FOUND');
+  }
+
+  if (offer.status === 'Assignment Confirmed' || offer.offer_status === 'Assignment Confirmed') {
+    throw new AppError(
+      409,
+      'This duty offer has already been confirmed as an assignment. Duplicate confirmation is not permitted.',
+      'DUPLICATE_ASSIGNMENT'
+    );
   }
 
   assertApplicationTransition(offer.status, 'Assignment Confirmed', req.user!.role);
@@ -2006,7 +2023,32 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
     );
   }
 
-  runInTransaction(() => {
+  const createdAssignment = runInTransaction(() => {
+    const assignment = createConfirmedAssignmentFromOffer({
+      offerId,
+      duty: {
+        id: offer.duty_id,
+        duty_code: offer.duty_code,
+        title: offer.title,
+        care_type: offer.care_type,
+        care_mode: offer.care_mode,
+        duty_frequency: offer.duty_frequency,
+        locality: offer.locality,
+        city: offer.city,
+        shift_type: offer.shift_type,
+        start_date: offer.start_date,
+        duration_days: offer.duration_days,
+        daily_payout: offer.daily_payout,
+        show_compensation: offer.show_compensation,
+        care_notes: offer.care_notes,
+        special_instructions: offer.special_instructions,
+        required_skills_json: offer.required_skills_json,
+      },
+      nurseId: offer.nurse_id,
+      confirmedByUser: req.user!,
+      reason,
+    });
+
     db.prepare(
       `UPDATE duty_offers SET
         status = 'Assignment Confirmed',
@@ -2030,9 +2072,9 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
     addNotification(
       offer.nurse_id,
       `Assignment Confirmed: ${offer.title}`,
-      `Maruti Dreamkits Admin has confirmed your home-care assignment (${offer.duty_code}) following family agreement. Coordinator note: ${reason}`,
+      `Maruti Dreamkits Admin has confirmed your home-care assignment (${assignment.assignment_ref} / ${offer.duty_code}) following family agreement. Coordinator note: ${reason}`,
       'success',
-      '/nurse/duties'
+      '/nurse/assignments'
     );
     addAuditLog(
       req.user!.id,
@@ -2041,11 +2083,26 @@ export const confirmDutyOffer = asyncHandler(async (req: AuthenticatedRequest, r
       offer.nurse_id,
       'DUTY_ASSIGNMENT_CONFIRMED',
       reason,
-      { dutyId: offer.duty_id, dutyCode: offer.duty_code, offerId, familyAgreementStatus: 'Agreed' }
+      {
+        dutyId: offer.duty_id,
+        dutyCode: offer.duty_code,
+        offerId,
+        assignmentId: assignment.id,
+        assignmentRef: assignment.assignment_ref,
+        familyAgreementStatus: 'Agreed',
+      }
     );
+
+    return assignment;
   });
 
-  res.json({ ok: true, status: 'Assignment Confirmed', offerStatus: 'Assignment Confirmed', familyAgreementStatus: 'Agreed' });
+  res.json({
+    ok: true,
+    status: 'Assignment Confirmed',
+    offerStatus: 'Assignment Confirmed',
+    familyAgreementStatus: 'Agreed',
+    assignment: createdAssignment,
+  });
 });
 
 export const sendAdminMessage = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {

@@ -304,10 +304,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     { href: '/nurse/screening', label: tr('Safety Check', 'सुरक्षा जांच'), icon: ClipboardCheck },
     { href: '/nurse/review-submit', label: tr('Review & Submit', 'समीक्षा और सबमिट'), icon: Send },
     { href: '/nurse/verified-badge', label: tr('Get Verified Badge', 'वेरिफाइड बैज पाएं'), icon: Award },
-    { href: '/nurse/duties', label: tr('My Bookings & Duties', 'मेरी बुकिंग और ड्यूटी'), icon: BriefcaseMedical },
+    { href: '/nurse/duties', label: tr('Care Opportunities & Offers', 'केयर अवसर और ऑफर'), icon: BriefcaseMedical },
+    { href: '/nurse/assignments', label: tr('My Duties & Care', 'मेरी ड्यूटी और केयर'), icon: Stethoscope },
     { href: '/nurse/community', label: tr('Nurse Community', 'नर्स कम्युनिटी'), icon: MessageSquare },
     { href: '/nurse/notifications', label: tr('Alerts', 'सूचनाएं'), icon: Bell },
-    { href: '/nurse/help', label: tr('Help', 'सहायता'), icon: HelpCircle },
+    { href: '/nurse/help', label: tr('Help & Support', 'सहायता'), icon: HelpCircle },
   ];
 
   const adminNav = [
@@ -429,7 +430,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 </span>
                 <span className="hidden text-slate-300 sm:inline">/</span>
                 <span className="truncate font-bold text-[#172B4D]">
-                  {activeItem?.label || (location.includes('/admin/applications/') ? tr('Application Review', 'आवेदन समीक्षा') : tr('Portal', 'पोर्टल'))}
+                  {activeItem?.label ||
+                    (location.includes('/assignments/')
+                      ? tr('Care Workspace', 'केयर वर्कस्पेस')
+                      : location.includes('/admin/applications/')
+                        ? tr('Application Review', 'आवेदन समीक्षा')
+                        : tr('Portal', 'पोर्टल'))}
                 </span>
               </div>
             </div>

@@ -47,6 +47,12 @@ export interface PortalMeta {
   formalOfferStatuses?: string[];
   familyAgreementStatuses?: string[];
   adminMessageCategories?: string[];
+  assignmentStatuses?: string[];
+  careTaskCatalog?: { key: string; label: string; defaultTime: string }[];
+  careTaskStatuses?: string[];
+  vitalTypes?: { key: string; label: string; unit: string; placeholder: string }[];
+  careNoteTypes?: string[];
+  communityReportReasons?: string[];
   matchingWeights?: {
     experience: number;
     skill_evidence: number;

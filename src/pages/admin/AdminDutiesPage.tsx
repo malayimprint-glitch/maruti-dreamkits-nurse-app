@@ -61,9 +61,11 @@ export function AdminDutiesPage() {
   const { user, meta } = useAuth();
   const isAdmin = user?.role === 'admin';
 
-  const [viewTab, setViewTab] = useState<'opportunities' | 'applications'>('opportunities');
+  const [viewTab, setViewTab] = useState<'opportunities' | 'applications' | 'assignments'>('opportunities');
   const [duties, setDuties] = useState<any[]>([]);
   const [applications, setApplications] = useState<any[]>([]);
+  const [assignments, setAssignments] = useState<any[]>([]);
+  const [assignmentStatusFilter, setAssignmentStatusFilter] = useState('All');
   const [appStatusFilter, setAppStatusFilter] = useState('All');
   const [appSearch, setAppSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -182,16 +184,22 @@ export function AdminDutiesPage() {
         if (appStatusFilter !== 'All') appParams.set('status', appStatusFilter);
         if (appSearch.trim()) appParams.set('q', appSearch.trim());
 
-        const [dutiesRes, appsRes] = await Promise.all([
+        const [dutiesRes, appsRes, asgRes] = await Promise.all([
           apiRequest('/api/admin/duties'),
           apiRequest(`/api/admin/marketplace/applications${appParams.toString() ? `?${appParams.toString()}` : ''}`),
+          apiRequest('/api/assignments'),
         ]);
         setDuties(dutiesRes.duties || []);
         setApplications(appsRes.applications || []);
+        setAssignments(asgRes.assignments || []);
       } else {
-        const dutiesRes = await apiRequest('/api/admin/duties');
+        const [dutiesRes, asgRes] = await Promise.all([
+          apiRequest('/api/admin/duties'),
+          apiRequest('/api/assignments'),
+        ]);
         setDuties(dutiesRes.duties || []);
         setApplications([]);
+        setAssignments(asgRes.assignments || []);
       }
     } catch (err: any) {
       setNotice({ tone: 'error', text: err?.message || 'Unable to load care opportunities.' });
@@ -836,6 +844,17 @@ export function AdminDutiesPage() {
               {pendingReviewAppsCount > 0 ? ` • ${pendingReviewAppsCount} Actionable` : ''}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setViewTab('assignments')}
+            className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
+              viewTab === 'assignments'
+                ? 'border-[#145DA0] bg-[#145DA0] text-white'
+                : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+            }`}
+          >
+            Confirmed Assignments & Care Oversight ({assignments.length})
+          </button>
         </div>
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
@@ -1962,6 +1981,86 @@ export function AdminDutiesPage() {
                     </div>
                   </SurfaceCard>
                 ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: CONFIRMED ASSIGNMENTS & CARE WORKSPACE OVERSIGHT */}
+        {viewTab === 'assignments' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-1.5">
+              {['All', 'Active', 'Upcoming', 'Confirmed', 'On Hold', 'Completed', 'Cancelled', 'Disputed'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setAssignmentStatusFilter(st)}
+                  className={`h-8 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                    assignmentStatusFilter === st
+                      ? 'border-[#1BA39C] bg-[#1BA39C] text-white'
+                      : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            {assignments.filter((a) => assignmentStatusFilter === 'All' || a.status === assignmentStatusFilter).length ===
+            0 ? (
+              <SurfaceCard className="p-10 text-center text-sm text-slate-500">
+                No confirmed assignments match "{assignmentStatusFilter}". Confirmed assignments are created automatically once Admin confirms an accepted duty offer after family agreement.
+              </SurfaceCard>
+            ) : (
+              <div className="space-y-3">
+                {assignments
+                  .filter((a) => assignmentStatusFilter === 'All' || a.status === assignmentStatusFilter)
+                  .map((asg) => (
+                    <SurfaceCard key={asg.id} className="p-5">
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-[#145DA0]">{asg.assignment_ref}</span>
+                            <span className="font-mono text-[11px] font-semibold text-[#1BA39C]">
+                              {asg.duty_code} • {asg.patient_ref_code}
+                            </span>
+                            <StatusBadge status={asg.status} />
+                            {asg.risk_classification && <StatusBadge status={asg.risk_classification} />}
+                            {asg.unusual_vitals_count > 0 && (
+                              <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                                {asg.unusual_vitals_count} Flagged Vital(s)
+                              </span>
+                            )}
+                            {asg.escalation_notes_count > 0 && (
+                              <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-900">
+                                {asg.escalation_notes_count} Escalation / Incident(s)
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-sm font-bold text-[#172B4D]">
+                            {asg.duty_title || asg.care_category} — Nurse: {asg.nurse_name}
+                          </h3>
+                          <p className="text-xs text-[#4A5D75]">
+                            {asg.general_location}, {asg.city} • {asg.shift_timing} ({asg.start_date} to {asg.end_date}) •{' '}
+                            {asg.compensation_display}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Pending daily care tasks: <strong className="text-[#172B4D]">{asg.pending_tasks_count || 0}</strong>
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          <Link
+                            href={`/admin/assignments/${asg.id}`}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                          >
+                            <Stethoscope className="h-3.5 w-3.5" />
+                            {isAdmin ? 'Manage Assignment & Care Workspace' : 'Inspect Clinical Workspace'}
+                          </Link>
+                        </div>
+                      </div>
+                    </SurfaceCard>
+                  ))}
               </div>
             )}
           </div>

@@ -9,6 +9,7 @@ import {
 import { db, runInTransaction } from '../db/connection';
 import type { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { analyzeDocumentWithGemini, evaluateScreeningWithGemini } from '../services/ai.service';
+import { formatAssignmentSummaryForRole } from '../services/assignment.service';
 import { addAuditLog, addNotification } from '../services/audit.service';
 import {
   buildVerificationRulesMap,
@@ -181,8 +182,39 @@ export const getNurseOverview = asyncHandler(async (req: AuthenticatedRequest, r
       o.status
     )
   ).length;
-  const confirmedDutiesCount = formattedOffers.filter((o) =>
-    ['Assignment Confirmed', 'Confirmed', 'Accepted'].includes(o.status)
+  const assignmentRows = db
+    .prepare(
+      `SELECT a.*, d.duty_code, d.title as duty_title, d.risk_classification,
+              u.full_name as nurse_name, p.application_id as nurse_application_id,
+              COALESCE(b.badge_status, 'Not Available') as nurse_badge_status
+       FROM assignments a
+       JOIN duties d ON d.id = a.duty_id
+       JOIN users u ON u.id = a.nurse_id
+       LEFT JOIN nurse_profiles p ON p.user_id = a.nurse_id
+       LEFT JOIN badge_applications b ON b.user_id = a.nurse_id
+       WHERE a.nurse_id = ?
+       ORDER BY CASE a.status WHEN 'Active' THEN 0 WHEN 'Upcoming' THEN 1 WHEN 'Confirmed' THEN 2 ELSE 3 END,
+                a.start_date DESC, a.id DESC`
+    )
+    .all(userId) as any[];
+
+  const formattedAssignments = assignmentRows.map((row) => formatAssignmentSummaryForRole(row, 'nurse'));
+  const activeAssignmentsCount = formattedAssignments.filter((a) => a.status === 'Active').length;
+  const upcomingAssignmentsCount = formattedAssignments.filter((a) => ['Confirmed', 'Upcoming'].includes(a.status)).length;
+  const completedAssignmentsCount = formattedAssignments.filter((a) => a.status === 'Completed').length;
+  const pendingCareTasksRow = db
+    .prepare(
+      `SELECT COUNT(*) as c
+       FROM assignment_care_tasks t
+       JOIN assignments a ON a.id = t.assignment_id
+       WHERE a.nurse_id = ? AND a.status = 'Active' AND t.completion_status = 'Pending'`
+    )
+    .get(userId) as { c: number } | undefined;
+  const pendingCareTasksCount = Number(pendingCareTasksRow?.c || 0);
+
+  const confirmedDutiesCount = formattedAssignments.length;
+  const pendingDutyOffersCount = formattedOffers.filter((o) =>
+    ['Duty Offer Received', 'Offer Received'].includes(o.status)
   ).length;
 
   const platformSettings = getPlatformSettings();
@@ -204,10 +236,16 @@ export const getNurseOverview = asyncHandler(async (req: AuthenticatedRequest, r
     offers: formattedOffers,
     applications: formattedOffers,
     pendingOffers,
+    pendingDutyOffersCount,
     careOpportunitiesCount: eligibleOpportunities.length,
     applicationsCount: formattedOffers.length,
     activeApplicationsCount: formattedOffers.filter((o) => !['Declined', 'Withdrawn', 'Not Selected'].includes(o.status)).length,
     confirmedDutiesCount,
+    activeAssignmentsCount,
+    upcomingAssignmentsCount,
+    completedAssignmentsCount,
+    pendingCareTasksCount,
+    assignments: formattedAssignments.slice(0, 6),
     entitlement,
     subscriptionStatus: entitlement.planName,
     platformSettings,

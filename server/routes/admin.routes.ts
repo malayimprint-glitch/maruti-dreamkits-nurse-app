@@ -42,6 +42,7 @@ import {
   updateVerificationRuleController,
   verifyBadgePayment,
 } from '../controllers/admin.controller';
+import { listCommunityReports, moderateCommunityPost } from '../controllers/community.controller';
 import { requireAdmin, requireReviewerOrAdmin } from '../middleware/auth.middleware';
 
 export const adminRouter = Router();
@@ -88,6 +89,8 @@ adminRouter.post('/duties/offers/:offerId/family-agreement', requireAdmin, recor
 adminRouter.post('/duties/offers/:offerId/status', requireAdmin, updateDutyOfferStatus);
 adminRouter.post('/duties/offers/:offerId/confirm', requireAdmin, confirmDutyOffer);
 adminRouter.post('/messages', requireAdmin, sendAdminMessage);
+adminRouter.get('/community/reports', requireReviewerOrAdmin, listCommunityReports);
+adminRouter.post('/community/posts/:postId/moderate', requireAdmin, moderateCommunityPost);
 adminRouter.get('/support', requireAdmin, listAdminSupportTickets);
 adminRouter.post('/support/:ticketId/reply', requireAdmin, replySupportTicket);
 adminRouter.get('/staff', requireAdmin, listStaffUsers);

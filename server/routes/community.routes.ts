@@ -7,6 +7,7 @@ import {
   listNotifications,
   listSupportTickets,
   markAllNotificationsRead,
+  reportCommunityPost,
   toggleCommunityLike,
 } from '../controllers/community.controller';
 import { requireAuth, requirePermission } from '../middleware/auth.middleware';
@@ -17,6 +18,7 @@ communityRouter.get('/community/posts', requirePermission('community:participate
 communityRouter.post('/community/posts', requirePermission('community:participate'), createCommunityPost);
 communityRouter.post('/community/posts/:postId/like', requirePermission('community:participate'), toggleCommunityLike);
 communityRouter.post('/community/posts/:postId/comments', requirePermission('community:participate'), addCommunityComment);
+communityRouter.post('/community/posts/:postId/report', requirePermission('community:participate'), reportCommunityPost);
 
 communityRouter.get('/notifications', requireAuth, listNotifications);
 communityRouter.post('/notifications/read-all', requireAuth, markAllNotificationsRead);

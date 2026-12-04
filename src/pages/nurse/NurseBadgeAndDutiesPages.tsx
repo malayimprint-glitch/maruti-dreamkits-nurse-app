@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { Link } from 'wouter';
 import {
   Award,
   BriefcaseMedical,
@@ -1114,6 +1115,20 @@ export function NurseDutiesPage() {
         {/* TAB 3: CONFIRMED DUTIES */}
         {mainTab === 'confirmed' && (
           <div className="space-y-4">
+            <InlineNotice tone="info" title="Dedicated My Duties & Care Workspace">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  Open <strong>My Duties & Assignments</strong> to manage confirmed/active shifts, log daily care tasks, record vital signs, and document shift handover notes.
+                </span>
+                <Link
+                  href="/nurse/assignments"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                >
+                  Open My Assignments & Care Workspace
+                </Link>
+              </div>
+            </InlineNotice>
+
             {confirmedDuties.length === 0 ? (
               <SurfaceCard className="p-10 text-center">
                 <Calendar className="mx-auto h-8 w-8 text-slate-300" />
@@ -1149,6 +1164,14 @@ export function NurseDutiesPage() {
                       <strong>Coordinator Confirmation Brief:</strong> {duty.admin_note}
                     </p>
                   )}
+                  <div className="mt-3 flex justify-end">
+                    <Link
+                      href="/nurse/assignments"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#145DA0] bg-white px-3 text-xs font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
+                    >
+                      Go to Care Workspace
+                    </Link>
+                  </div>
                 </SurfaceCard>
               ))
             )}

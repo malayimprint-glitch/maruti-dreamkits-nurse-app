@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   FileCheck2,
   FileText,
+  HelpCircle,
   Loader2,
   MessageSquare,
   ShieldCheck,
@@ -75,15 +76,125 @@ export function NurseDashboardPage() {
     badge,
     completion,
     unreadNotifications,
+    unreadAdminMessagesCount = 0,
     offers = [],
+    pendingDutyOffersCount = 0,
     careOpportunitiesCount = 0,
     applicationsCount = 0,
     confirmedDutiesCount = 0,
+    activeAssignmentsCount = 0,
+    pendingCareTasksCount = 0,
+    assignments = [],
     entitlement,
     subscriptionStatus = 'Nurse Free',
   } = data;
   const status: string = profile.application_status;
   const feeAmount = badge?.fee_amount ?? data.platformSettings?.verified_badge_fee_inr ?? 500;
+  const activeAssignment = (assignments || []).find((a: any) => a.status === 'Active');
+
+  // Compute Next Most Important Action prominently
+  const nextAction = (() => {
+    if (status === 'Correction Required') {
+      return {
+        tone: 'warning' as const,
+        eyebrow: tr('Next Required Action', 'अगला ज़रूरी कदम'),
+        title: tr('Resolve Verification Corrections & Resubmit', 'सत्यापन सुधार पूरा कर पुनः सबमिट करें'),
+        desc: profile.correction_reason || 'Admin requested updates to your profile or documents.',
+        href: '/nurse/documents',
+        cta: tr('Fix & Resubmit', 'सुधारें और सबमिट करें'),
+      };
+    }
+    if (activeAssignment) {
+      return {
+        tone: 'success' as const,
+        eyebrow: tr('Active Duty In Progress', 'सक्रिय ड्यूटी चालू है'),
+        title: `${activeAssignment.assignment_ref} — ${activeAssignment.duty_title || activeAssignment.care_category}`,
+        desc:
+          pendingCareTasksCount > 0
+            ? `${pendingCareTasksCount} daily care task(s) pending today. Open Care Workspace to log tasks, vitals, and shift notes.`
+            : 'Open your Care Workspace to record shift vitals, daily tasks, and handover notes.',
+        href: `/nurse/assignments/${activeAssignment.id}`,
+        cta: tr('Open Care Workspace', 'केयर वर्कस्पेस खोलें'),
+      };
+    }
+    if (pendingDutyOffersCount > 0) {
+      return {
+        tone: 'info' as const,
+        eyebrow: tr('Formal Duty Offer Waiting', 'ड्यूटी ऑफर प्रतीक्षारत'),
+        title: tr(
+          `You have ${pendingDutyOffersCount} formal Duty Offer(s) to review`,
+          `आपके पास समीक्षा के लिए ${pendingDutyOffersCount} ड्यूटी ऑफर हैं`
+        ),
+        desc: 'Inspect masked shift conditions and respond before the offer expiry deadline.',
+        href: '/nurse/duties?tab=applications',
+        cta: tr('Review Duty Offer', 'ऑफर देखें'),
+      };
+    }
+    if (status === 'Draft' || status === 'Incomplete') {
+      if (!(completion.personalDone ?? completion.step1Done) || !(completion.professionalDone ?? completion.step2Done)) {
+        return {
+          tone: 'info' as const,
+          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
+          title: tr('Complete Your Nurse Profile & Skills', 'अपनी नर्स प्रोफ़ाइल और कौशल पूरा करें'),
+          desc: `Your profile is ${completion.percent}% complete. Fill personal details, credentials, and structured skills to unlock Admin review.`,
+          href: '/nurse/profile',
+          cta: tr('Continue Profile', 'प्रोफ़ाइल पूरा करें'),
+        };
+      }
+      if (!(completion.documentsDone ?? completion.docsDone)) {
+        return {
+          tone: 'info' as const,
+          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
+          title: tr('Upload Mandatory Identity & Address Proofs', 'अनिवार्य पहचान और पता दस्तावेज़ अपलोड करें'),
+          desc: `${completion.uploadedRequiredCount}/${completion.totalRequiredDocs} required documents uploaded.`,
+          href: '/nurse/documents',
+          cta: tr('Upload Documents', 'दस्तावेज़ अपलोड करें'),
+        };
+      }
+      if (!completion.policeDone) {
+        return {
+          tone: 'info' as const,
+          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
+          title: tr('Submit Police Verification Consent', 'पुलिस सत्यापन सहमति सबमिट करें'),
+          desc: 'Complete your police background verification consent to stay ready for family placements.',
+          href: '/nurse/police-verification',
+          cta: tr('Open Police Check', 'पुलिस सत्यापन खोलें'),
+        };
+      }
+      if (!completion.screeningDone) {
+        return {
+          tone: 'info' as const,
+          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
+          title: tr('Complete 10-Question Safety Check', '10-प्रश्नों की सुरक्षा जांच पूरी करें'),
+          desc: 'Finish the short clinical safety and ethics assessment before final submission.',
+          href: '/nurse/screening',
+          cta: tr('Start Safety Check', 'सुरक्षा जांच शुरू करें'),
+        };
+      }
+      return {
+        tone: 'success' as const,
+        eyebrow: tr('Ready to Submit', 'सबमिट करने के लिए तैयार'),
+        title: tr('Submit Your Profile for Admin Verification', 'एडमिन सत्यापन के लिए प्रोफ़ाइल सबमिट करें'),
+        desc: 'All onboarding steps are complete. Submit now so Maruti Dreamkits Admin can review and approve your profile.',
+        href: '/nurse/review-submit',
+        cta: tr('Review & Submit', 'समीक्षा और सबमिट'),
+      };
+    }
+    if (status === 'Approved' && careOpportunitiesCount > 0) {
+      return {
+        tone: 'info' as const,
+        eyebrow: tr('Recommended Next Step', 'सुझाया गया अगला कदम'),
+        title: tr(
+          `${careOpportunitiesCount} Eligible Home-Care Opportunity Matches Ready`,
+          `${careOpportunitiesCount} उपयुक्त होम-केयर अवसर उपलब्ध हैं`
+        ),
+        desc: 'Browse masked care opportunities matched to your approved skills and service radius.',
+        href: '/nurse/duties?tab=opportunities',
+        cta: tr('Browse Opportunities', 'अवसर देखें'),
+      };
+    }
+    return null;
+  })();
 
   const expiringDocs = (documents || []).filter((d: any) => {
     if (!d.expiry_date) return false;
@@ -153,6 +264,27 @@ export function NurseDashboardPage() {
           subtitle={`${tr('Application ID', 'आवेदन आईडी')}: ${profile.application_id || 'Draft'}`}
           action={<StatusBadge status={status} />}
         />
+
+        {/* Prominent Next Most Important Action Card */}
+        {nextAction && (
+          <SurfaceCard className="border-[#145DA0]/30 bg-gradient-to-r from-[#F0F7FC] to-white p-5">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#145DA0]">
+                  {nextAction.eyebrow}
+                </p>
+                <h2 className="text-base font-bold text-[#172B4D]">{nextAction.title}</h2>
+                <p className="text-xs leading-relaxed text-[#4A5D75]">{nextAction.desc}</p>
+              </div>
+              <Link
+                href={nextAction.href}
+                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#145DA0] px-5 text-xs font-semibold text-white hover:bg-[#0F487D]"
+              >
+                {nextAction.cta} <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </SurfaceCard>
+        )}
 
         {/* Dynamic Status Banners */}
         {status === 'Correction Required' && (
@@ -374,25 +506,30 @@ export function NurseDashboardPage() {
           </Link>
 
           <Link
-            href="/nurse/duties?tab=confirmed"
+            href="/nurse/assignments"
             className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#F2EEFF] p-4 transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="font-display text-sm font-bold text-[#172B4D]">
-                  {tr('Confirmed Duties', 'कन्फर्म ड्यूटी')}
+                  {tr('My Duties', 'मेरी ड्यूटी')}
                 </p>
                 <p className="mt-0.5 font-mono text-xl font-extrabold text-[#5B21B6] tabular-nums">
                   {confirmedDutiesCount}
                 </p>
-                <p className="text-[11px] font-medium text-purple-800">Accepted / confirmed</p>
+                <p className="text-[11px] font-medium text-purple-800">
+                  {activeAssignmentsCount > 0
+                    ? `${activeAssignmentsCount} active • ${pendingCareTasksCount} pending task(s)`
+                    : 'Admin-confirmed duties'}
+                </p>
               </div>
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E4DAFF] text-[#5B21B6]">
                 <CalendarCheck2 className="h-5 w-5" />
               </span>
             </div>
             <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#5B21B6]">
-              {tr('View schedule', 'शेड्यूल देखें')} <ArrowRight className="h-3 w-3" />
+              {activeAssignmentsCount > 0 ? tr('Open Care Workspace', 'वर्कस्पेस खोलें') : tr('View assignments', 'असाइनमेंट देखें')}{' '}
+              <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
 
@@ -406,7 +543,10 @@ export function NurseDashboardPage() {
                   {tr('Alerts', 'सूचनाएं')}
                 </p>
                 <p className="mt-0.5 font-mono text-xl font-extrabold text-[#145DA0] tabular-nums">
-                  {unreadNotifications}
+                  {unreadNotifications + unreadAdminMessagesCount}
+                </p>
+                <p className="text-[11px] font-medium text-[#145DA0]">
+                  {unreadAdminMessagesCount > 0 ? `${unreadAdminMessagesCount} Admin message(s)` : 'Portal updates'}
                 </p>
               </div>
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DCE2FF] text-[#145DA0]">
@@ -491,6 +631,15 @@ export function NurseDashboardPage() {
                   <ArrowRight className="h-4 w-4 text-slate-400" />
                 </Link>
                 <Link
+                  href="/nurse/assignments"
+                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                >
+                  <span className="flex items-center gap-2">
+                    <Stethoscope className="h-4 w-4 text-[#5B21B6]" /> {tr('My Duties & Care Workspace', 'मेरी ड्यूटी और केयर वर्कस्पेस')}
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                </Link>
+                <Link
                   href="/nurse/community"
                   className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
                 >
@@ -504,23 +653,27 @@ export function NurseDashboardPage() {
                   className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
                 >
                   <span className="flex items-center gap-2">
-                    <Bell className="h-4 w-4 text-slate-500" /> Help & Document Guide
+                    <HelpCircle className="h-4 w-4 text-[#145DA0]" /> {tr('Support & Helpdesk', 'सहायता और हेल्पडेस्क')}
                   </span>
                   <ArrowRight className="h-4 w-4 text-slate-400" />
                 </Link>
               </div>
             </SurfaceCard>
 
-            {offers.length > 0 && (
-              <SurfaceCard className="p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#172B4D]">
-                    {tr('Recent Applications & Offers', 'हाल के आवेदन और ऑफर')}
-                  </h3>
-                  <Link href="/nurse/duties?tab=applications" className="text-xs font-semibold text-[#145DA0] hover:underline">
-                    View all
-                  </Link>
-                </div>
+            <SurfaceCard className="p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#172B4D]">
+                  {tr('Recent Applications & Offers', 'हाल के आवेदन और ऑफर')}
+                </h3>
+                <Link href="/nurse/duties?tab=applications" className="text-xs font-semibold text-[#145DA0] hover:underline">
+                  View all
+                </Link>
+              </div>
+              {offers.length === 0 ? (
+                <p className="mt-3 rounded-lg border border-dashed border-slate-200 p-3.5 text-center text-xs text-slate-500">
+                  No applications or duty offers yet. Once your profile is Approved, browse Care Opportunities to express interest.
+                </p>
+              ) : (
                 <div className="mt-3 divide-y divide-slate-100">
                   {offers.slice(0, 3).map((app: any) => (
                     <div key={app.id} className="py-2.5 text-xs">
@@ -535,8 +688,8 @@ export function NurseDashboardPage() {
                     </div>
                   ))}
                 </div>
-              </SurfaceCard>
-            )}
+              )}
+            </SurfaceCard>
 
             {screening?.risk_flags?.length > 0 && (
               <SurfaceCard className="p-5">
