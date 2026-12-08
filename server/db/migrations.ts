@@ -1974,6 +1974,106 @@ const MIGRATIONS: MigrationRecord[] = [
       }
     },
   },
+  {
+    id: '009_phase6_privacy_consents_security_and_backups',
+    description:
+      'Add append-only user_consents audit history, privacy_requests & grievance tracking, short-lived document_download_tokens, per-account login brute-force lockout columns, and configurable legal placeholder settings',
+    run: () => {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          addColumnIfMissing('users', 'failed_login_attempts', 'INTEGER NOT NULL DEFAULT 0');
+          addColumnIfMissing('users', 'locked_until', 'TEXT DEFAULT NULL');
+
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS user_consents (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER NOT NULL,
+              consent_type TEXT NOT NULL,
+              policy_version TEXT NOT NULL DEFAULT '1.0-draft',
+              consent_given INTEGER NOT NULL CHECK(consent_given IN (0, 1)),
+              is_optional INTEGER NOT NULL DEFAULT 0 CHECK(is_optional IN (0, 1)),
+              action TEXT NOT NULL CHECK(action IN ('granted', 'withdrawn', 'renewed')),
+              ip_hash TEXT DEFAULT '',
+              user_agent TEXT DEFAULT '',
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS privacy_requests (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              request_ref TEXT NOT NULL UNIQUE,
+              user_id INTEGER NOT NULL,
+              request_type TEXT NOT NULL CHECK(request_type IN (
+                'Data Access Request',
+                'Data Correction Request',
+                'Account Closure / Deletion',
+                'Privacy Grievance / Complaint'
+              )),
+              subject TEXT NOT NULL,
+              details TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'Submitted' CHECK(status IN (
+                'Submitted',
+                'Under Review',
+                'In Progress',
+                'Resolved',
+                'Closed',
+                'Escalated'
+              )),
+              admin_response TEXT DEFAULT '',
+              handled_by INTEGER DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (handled_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS document_download_tokens (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              token_hash TEXT NOT NULL UNIQUE,
+              document_id INTEGER NOT NULL,
+              user_id INTEGER NOT NULL,
+              expires_at TEXT NOT NULL,
+              used_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (document_id) REFERENCES nurse_documents(id) ON DELETE CASCADE,
+              FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_user_consents_user_type ON user_consents(user_id, consent_type, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_privacy_requests_user ON privacy_requests(user_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_privacy_requests_status ON privacy_requests(status, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_doc_download_tokens_exp ON document_download_tokens(expires_at);
+          `);
+
+          // Seed configurable legal placeholder metadata into platform_settings
+          const legalSeed: Array<[string, string]> = [
+            ['legal_entity_name', '[LEGAL ENTITY NAME — PENDING BUSINESS APPROVAL]'],
+            ['registered_address', '[REGISTERED OFFICE ADDRESS — PENDING BUSINESS APPROVAL]'],
+            ['privacy_contact_email', '[PRIVACY CONTACT EMAIL — PENDING BUSINESS APPROVAL]'],
+            ['grievance_officer_name', '[GRIEVANCE OFFICER NAME — PENDING APPOINTMENT]'],
+            ['grievance_officer_contact', '[GRIEVANCE OFFICER EMAIL / PHONE — PENDING BUSINESS APPROVAL]'],
+            ['grievance_response_timeline', '[RESPONSE & RESOLUTION TIMELINE — PENDING LEGAL & BUSINESS APPROVAL]'],
+            ['retention_period_summary', '[SPECIFIC RETENTION PERIODS — PENDING LEGAL REVIEW UNDER APPLICABLE INDIAN LAW]'],
+            ['refund_terms_summary', '[CANCELLATION & REFUND ELIGIBILITY TERMS — PENDING BUSINESS APPROVAL]'],
+            ['legal_effective_date', 'Draft v1.0 — Pending Qualified Legal Review'],
+          ];
+          const seedStmt = db.prepare('INSERT OR IGNORE INTO platform_settings (key, value) VALUES (?, ?)');
+          for (const [k, v] of legalSeed) {
+            seedStmt.run(k, v);
+          }
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 009: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
 ];
 
 export function runMigrations(): { applied: string[]; total: number } {

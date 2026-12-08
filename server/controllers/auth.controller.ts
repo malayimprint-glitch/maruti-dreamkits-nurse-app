@@ -3,16 +3,20 @@ import { db, runInTransaction } from '../db/connection';
 import { type AuthenticatedRequest, ROLE_PERMISSIONS } from '../middleware/auth.middleware';
 import { addAuditLog, addNotification } from '../services/audit.service';
 import {
+  assertAccountNotLocked,
   authenticateStaff,
+  clearFailedLoginAttempts,
   createSession,
   getEnvAdminPasscode,
   isAdminClaimed,
   issueOtp,
+  recordFailedLoginAttempt,
   revokeAllUserSessions,
   revokeSession,
   sanitizeUser,
   verifyOtpForEmail,
 } from '../services/auth.service';
+import { appendUserConsent } from './privacy.controller';
 import { AppError, asyncHandler } from '../utils/errors';
 import { generateCode, hashPasswordSync, verifyPasswordSync } from '../utils/helpers';
 import {
@@ -26,7 +30,13 @@ import {
 } from '../validation/schemas';
 
 export const registerNurse = asyncHandler(async (req, res: Response) => {
-  const { fullName, email, mobile, password } = parseOrThrow(registerSchema, req.body);
+  const {
+    fullName,
+    email,
+    mobile,
+    password,
+    consentOptionalComms,
+  } = parseOrThrow(registerSchema, req.body);
 
   const existing = db.prepare('SELECT id FROM users WHERE email = ? OR mobile = ?').get(email, mobile);
   if (existing) {
@@ -55,6 +65,38 @@ export const registerNurse = asyncHandler(async (req, res: Response) => {
       "INSERT INTO police_verifications (user_id, reference_id, status, verification_status) VALUES (?, ?, 'Not Started', 'Not Started')"
     ).run(newUserId, pvRef);
     db.prepare('INSERT INTO badge_applications (user_id) VALUES (?)').run(newUserId);
+    db.prepare(
+      "INSERT OR IGNORE INTO nurse_subscriptions (user_id, plan_code, status, notes) VALUES (?, 'free', 'Active', 'Default Nurse Free entitlement')"
+    ).run(newUserId);
+
+    // Record separate, granular DPDP consents with policy version & timestamp
+    const ua = req.headers['user-agent'];
+    appendUserConsent({
+      userId: newUserId,
+      consentType: 'account_registration',
+      consentGiven: true,
+      action: 'granted',
+      ip: req.ip,
+      userAgent: ua,
+    });
+    appendUserConsent({
+      userId: newUserId,
+      consentType: 'personal_data_processing',
+      consentGiven: true,
+      action: 'granted',
+      ip: req.ip,
+      userAgent: ua,
+    });
+    if (consentOptionalComms) {
+      appendUserConsent({
+        userId: newUserId,
+        consentType: 'optional_communications',
+        consentGiven: true,
+        action: 'granted',
+        ip: req.ip,
+        userAgent: ua,
+      });
+    }
 
     const otp = issueOtp(email, mobile);
 
@@ -69,6 +111,7 @@ export const registerNurse = asyncHandler(async (req, res: Response) => {
       email,
       mobile,
       applicationId: appId,
+      optionalCommsOptIn: Boolean(consentOptionalComms),
     });
 
     return { userId: newUserId, devOtpPreview: otp.devOtpPreview };
@@ -134,13 +177,20 @@ export const loginUser = asyncHandler(async (req, res: Response) => {
     .prepare('SELECT * FROM users WHERE email = ? OR (length(?) = 10 AND mobile = ?)')
     .get(cleanId, digits, digits) as any;
 
+  if (user) {
+    assertAccountNotLocked(user);
+  }
+
   if (!user || !verifyPasswordSync(password, user.password_hash)) {
+    if (user) recordFailedLoginAttempt(user);
     throw new AppError(401, 'Invalid email/mobile or password.', 'INVALID_CREDENTIALS');
   }
 
   if (!user.is_active) {
     throw new AppError(403, 'This account has been deactivated. Contact Maruti Dreamkits Admin.', 'ACCOUNT_INACTIVE');
   }
+
+  clearFailedLoginAttempts(user.id);
 
   if (user.role === 'nurse' && !user.is_verified_otp) {
     const otp = issueOtp(user.email, user.mobile);

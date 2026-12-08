@@ -591,3 +591,91 @@ export const ASSESSMENT_SLOTS = [
   '02:30 PM – 04:00 PM',
   '04:30 PM – 06:00 PM',
 ] as const;
+
+export const POLICY_VERSIONS = {
+  privacy_policy: '1.0-draft',
+  personal_data_notice: '1.0-draft',
+  terms_of_use: '1.0-draft',
+  consent_authorisation: '1.0-draft',
+  data_retention: '1.0-draft',
+  grievance_redressal: '1.0-draft',
+  cancellation_refund: '1.0-draft',
+} as const;
+
+export const CONSENT_DEFINITIONS = [
+  {
+    key: 'account_registration',
+    label: 'Account Registration & Terms of Use',
+    policyKey: 'terms_of_use',
+    isOptional: false,
+    description: 'Consent to create a Maruti Dreamkits Nurse Portal account and abide by the Terms of Use and Privacy Policy.',
+  },
+  {
+    key: 'personal_data_processing',
+    label: 'Personal Data Processing & Document Review',
+    policyKey: 'personal_data_notice',
+    isOptional: false,
+    description: 'Consent to process profile, identity, qualification, and uploaded verification documents for onboarding and Admin review.',
+  },
+  {
+    key: 'professional_verification',
+    label: 'Professional & Credential Verification',
+    policyKey: 'consent_authorisation',
+    isOptional: false,
+    description: 'Authorisation for Maruti Dreamkits to verify nursing qualifications, council registration, and work references.',
+  },
+  {
+    key: 'police_verification',
+    label: 'Background & Police Verification Consent',
+    policyKey: 'consent_authorisation',
+    isOptional: false,
+    description: 'Separate explicit consent for address history review and background/police verification where required.',
+  },
+  {
+    key: 'authorised_patient_data_access',
+    label: 'Authorised Patient Care Record Confidentiality',
+    policyKey: 'privacy_policy',
+    isOptional: false,
+    description: 'Undertaking to access and record patient care data strictly for confirmed assignments and maintain confidentiality.',
+  },
+  {
+    key: 'optional_communications',
+    label: 'Optional Opportunity Alerts & Portal Updates',
+    policyKey: 'privacy_policy',
+    isOptional: true,
+    description: 'Optional consent to receive care opportunity notifications, training updates, and non-essential portal communications.',
+  },
+] as const;
+
+export type ConsentTypeKey = (typeof CONSENT_DEFINITIONS)[number]['key'];
+
+export const PRIVACY_REQUEST_TYPES = [
+  'Data Access Request',
+  'Data Correction Request',
+  'Account Closure / Deletion',
+  'Privacy Grievance / Complaint',
+] as const;
+export type PrivacyRequestType = (typeof PRIVACY_REQUEST_TYPES)[number];
+
+export const PRIVACY_REQUEST_STATUSES = [
+  'Submitted',
+  'Under Review',
+  'In Progress',
+  'Resolved',
+  'Closed',
+  'Escalated',
+] as const;
+export type PrivacyRequestStatus = (typeof PRIVACY_REQUEST_STATUSES)[number];
+
+export const LEGAL_CONFIG_DEFAULTS: Record<string, string> = {
+  legal_entity_name: '[LEGAL ENTITY NAME — PENDING BUSINESS APPROVAL]',
+  registered_address: '[REGISTERED OFFICE ADDRESS — PENDING BUSINESS APPROVAL]',
+  privacy_contact_email: '[PRIVACY CONTACT EMAIL — PENDING BUSINESS APPROVAL]',
+  grievance_officer_name: '[GRIEVANCE OFFICER NAME — PENDING APPOINTMENT]',
+  grievance_officer_contact: '[GRIEVANCE OFFICER EMAIL / PHONE — PENDING BUSINESS APPROVAL]',
+  grievance_response_timeline: '[RESPONSE & RESOLUTION TIMELINE — PENDING LEGAL & BUSINESS APPROVAL]',
+  retention_period_summary: '[SPECIFIC RETENTION PERIODS — PENDING LEGAL REVIEW UNDER APPLICABLE INDIAN LAW]',
+  refund_terms_summary: '[CANCELLATION & REFUND ELIGIBILITY TERMS — PENDING BUSINESS APPROVAL]',
+  legal_effective_date: 'Draft v1.0 — Pending Qualified Legal Review',
+};
+

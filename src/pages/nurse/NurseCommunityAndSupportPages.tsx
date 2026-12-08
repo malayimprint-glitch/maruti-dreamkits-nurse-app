@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import {
+  ArrowRight,
   Bell,
   CheckCheck,
   Flag,
@@ -14,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
@@ -311,7 +312,7 @@ export function NurseCommunityPage() {
               <button
                 type="submit"
                 disabled={posting}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
               >
                 {posting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 Publish Post
@@ -329,8 +330,8 @@ export function NurseCommunityPage() {
               onClick={() => setCategory(cat)}
               className={`h-8 rounded-lg border px-3 text-xs font-semibold ${
                 category === cat
-                  ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                  : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  ? 'border-[#214C38] bg-[#214C38] text-white'
+                  : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
               }`}
             >
               {cat}
@@ -503,10 +504,38 @@ export function NurseCommunityPage() {
   );
 }
 
+const NOTIF_CATEGORIES = [
+  'All',
+  'Important',
+  'Applications',
+  'Verification',
+  'Duties',
+  'General Updates',
+] as const;
+
+function classifyNotification(n: any): (typeof NOTIF_CATEGORIES)[number] {
+  const hay = `${n.title || ''} ${n.message || ''} ${n.link || ''}`.toLowerCase();
+  if (n.type === 'warning' || n.type === 'error' || hay.includes('correction') || hay.includes('urgent') || hay.includes('grievance')) {
+    return 'Important';
+  }
+  if (hay.includes('assignment') || hay.includes('care workspace') || hay.includes('shift') || hay.includes('duty offer')) {
+    return 'Duties';
+  }
+  if (hay.includes('application') || hay.includes('shortlist') || hay.includes('opportunit')) {
+    return 'Applications';
+  }
+  if (hay.includes('document') || hay.includes('police') || hay.includes('verif') || hay.includes('badge') || hay.includes('screening') || hay.includes('approved')) {
+    return 'Verification';
+  }
+  return 'General Updates';
+}
+
 export function NurseNotificationsPage() {
   const [items, setItems] = useState<any[]>([]);
   const [adminMessages, setAdminMessages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeGroup, setActiveGroup] = useState<(typeof NOTIF_CATEGORIES)[number]>('All');
+  const [selectedAlert, setSelectedAlert] = useState<any>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -538,19 +567,28 @@ export function NurseNotificationsPage() {
     );
   };
 
+  const classifiedItems = items.map((n) => ({ ...n, _group: classifyNotification(n) }));
+  const filteredItems =
+    activeGroup === 'All'
+      ? classifiedItems
+      : classifiedItems.filter((n) => n._group === activeGroup);
+
+  const countUnreadInGroup = (grp: (typeof NOTIF_CATEGORIES)[number]) =>
+    classifiedItems.filter((n) => !n.is_read && (grp === 'All' || n._group === grp)).length;
+
   return (
     <WorkspaceShell>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <SectionHeader
           title="Notifications & Admin Messages"
-          subtitle="Structured messages from Maruti Dreamkits Admin alongside updates on your profile, verification, assessments, and formal duty offers."
+          subtitle="Structured messages from Maruti Dreamkits Admin alongside categorized updates on verification, applications, and active duties."
           action={
             <button
               type="button"
               onClick={() => void markAllRead()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4E2D7] bg-white px-3.5 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
             >
-              <CheckCheck className="h-4 w-4 text-[#145DA0]" /> Mark all alerts read
+              <CheckCheck className="h-4 w-4 text-[#214C38]" /> Mark all alerts read
             </button>
           }
         />
@@ -559,21 +597,21 @@ export function NurseNotificationsPage() {
         <SurfaceCard className="p-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-[#172B4D]">
-                Structured Messages from Maruti Dreamkits Admin ({adminMessages.length})
+              <h2 className="text-sm font-bold text-[#29332D]">
+                Official Messages from Maruti Dreamkits Admin ({adminMessages.length})
               </h2>
-              <p className="text-xs text-[#4A5D75]">
-                Official requests for additional documents, profile corrections, verification updates, assessments, or duty offers.
+              <p className="text-xs text-[#4A5A52]">
+                Requests for documents, profile corrections, verification updates, assessments, or duty offers.
               </p>
             </div>
           </div>
 
           {loading ? (
-            <div className="flex h-24 items-center justify-center gap-2 text-xs text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin text-[#145DA0]" /> Loading messages...
+            <div className="flex h-24 items-center justify-center gap-2 text-xs text-[#5A6C62]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#214C38]" /> Loading messages...
             </div>
           ) : adminMessages.length === 0 ? (
-            <p className="mt-4 rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+            <p className="mt-4 rounded-xl border border-dashed border-[#D4E2D7] p-4 text-center text-xs text-[#5A6C62]">
               No direct messages from Maruti Dreamkits Admin yet.
             </p>
           ) : (
@@ -581,22 +619,22 @@ export function NurseNotificationsPage() {
               {adminMessages.map((m) => (
                 <div
                   key={m.id}
-                  className={`rounded-lg border p-3.5 text-xs ${
-                    m.is_read ? 'border-slate-200 bg-white' : 'border-[#145DA0]/30 bg-[#F0F7FC]/70'
+                  className={`rounded-xl border p-3.5 text-xs ${
+                    m.is_read ? 'border-[#DCE8DF] bg-white' : 'border-[#214C38]/30 bg-[#E4F1E7]/50'
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={m.category} />
-                      <span className="font-bold text-[#172B4D]">{m.subject}</span>
+                      <span className="font-bold text-[#29332D]">{m.subject}</span>
                       {m.duty_code && (
-                        <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1BA39C]">
+                        <span className="rounded bg-[#F8F7F1] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#214C38]">
                           {m.duty_code}
                           {m.duty_locality ? ` • ${m.duty_locality}` : ''}
                         </span>
                       )}
                       {!m.is_read && (
-                        <span className="rounded bg-[#145DA0] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="rounded bg-[#214C38] px-1.5 py-0.5 text-[10px] font-bold text-white">
                           UNREAD
                         </span>
                       )}
@@ -605,14 +643,14 @@ export function NurseNotificationsPage() {
                       <button
                         type="button"
                         onClick={() => void markMessageRead(m.id)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-[#145DA0] bg-white px-2.5 text-[11px] font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-[#214C38] bg-white px-2.5 text-[11px] font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
                       >
                         <CheckCheck className="h-3 w-3" /> Mark Read
                       </button>
                     )}
                   </div>
-                  <p className="mt-2 whitespace-pre-wrap leading-relaxed text-[#4A5D75]">{m.body}</p>
-                  <p className="mt-2 text-[11px] text-slate-400">
+                  <p className="mt-2 whitespace-pre-wrap leading-relaxed text-[#4A5A52]">{m.body}</p>
+                  <p className="mt-2 text-[11px] text-[#5A6C62]">
                     From {m.sender_name || 'Maruti Dreamkits Admin'} • {new Date(m.created_at).toLocaleString()}
                   </p>
                 </div>
@@ -621,39 +659,108 @@ export function NurseNotificationsPage() {
           )}
         </SurfaceCard>
 
-        {/* Portal Activity Alerts */}
-        {loading ? (
-          <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading notifications...
-          </div>
-        ) : items.length === 0 ? (
-          <SurfaceCard className="p-10 text-center text-sm text-slate-500">
-            <Bell className="mx-auto h-8 w-8 text-slate-300" />
-            <p className="mt-2 font-semibold text-[#172B4D]">No notifications yet</p>
-          </SurfaceCard>
-        ) : (
-          <SurfaceCard className="divide-y divide-slate-100">
-            {items.map((n) => (
-              <Link
-                key={n.id}
-                href={n.link || '/nurse/dashboard'}
-                className={`flex items-start justify-between gap-4 p-4 transition-colors hover:bg-slate-50 ${
-                  n.is_read ? '' : 'bg-[#F0F7FC]/60'
+        {/* Grouped Notification Filter Pills */}
+        <div className="flex flex-wrap gap-1.5">
+          {NOTIF_CATEGORIES.map((grp) => {
+            const unreadCount = countUnreadInGroup(grp);
+            const active = activeGroup === grp;
+            return (
+              <button
+                key={grp}
+                type="button"
+                onClick={() => setActiveGroup(grp)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#214C38] bg-[#214C38] text-white'
+                    : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
                 }`}
               >
-                <div>
-                  <p className="text-sm font-bold text-[#172B4D]">{n.title}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-[#4A5D75]">{n.message}</p>
-                  <p className="mt-1 font-mono text-[11px] text-slate-400">
+                <span>{grp}</span>
+                {unreadCount > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                      active ? 'bg-white/20 text-white' : 'bg-[#E4F1E7] text-[#214C38]'
+                    }`}
+                  >
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Portal Activity Alerts */}
+        {loading ? (
+          <div className="flex h-40 items-center justify-center gap-2 text-sm text-[#5A6C62]">
+            <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" /> Loading notifications...
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <SurfaceCard className="p-10 text-center text-sm text-[#5A6C62]">
+            <Bell className="mx-auto h-8 w-8 text-[#8EAA91]" />
+            <p className="mt-2 font-semibold text-[#29332D]">
+              {activeGroup === 'All' ? 'No notifications yet' : `No alerts in "${activeGroup}"`}
+            </p>
+          </SurfaceCard>
+        ) : (
+          <SurfaceCard className="divide-y divide-[#EDF2EE]">
+            {filteredItems.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => setSelectedAlert(n)}
+                className={`flex w-full items-start justify-between gap-4 p-4 text-left transition-colors hover:bg-[#F8F7F1] ${
+                  n.is_read ? '' : 'bg-[#E4F1E7]/45'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-[#F2F6F3] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#214C38]">
+                      {n._group}
+                    </span>
+                    <p className="text-sm font-bold text-[#29332D]">{n.title}</p>
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#4A5A52]">{n.message}</p>
+                  <p className="mt-1 font-mono text-[11px] text-[#5A6C62]">
                     {new Date(n.created_at).toLocaleString()}
                   </p>
                 </div>
-                {!n.is_read && <span className="mt-1 rounded bg-[#145DA0] px-2 py-0.5 text-[10px] font-bold text-white">NEW</span>}
-              </Link>
+                {!n.is_read && <span className="mt-1 rounded bg-[#214C38] px-2 py-0.5 text-[10px] font-bold text-white">NEW</span>}
+              </button>
             ))}
           </SurfaceCard>
         )}
       </div>
+
+      {/* Contextual Alert Detail ModalSheet */}
+      <ModalSheet
+        open={Boolean(selectedAlert)}
+        onClose={() => setSelectedAlert(null)}
+        title={selectedAlert?.title || 'Notification'}
+        subtitle={selectedAlert ? `${selectedAlert._group} • ${new Date(selectedAlert.created_at).toLocaleString()}` : ''}
+      >
+        {selectedAlert && (
+          <div className="space-y-4 text-xs text-[#4A5A52]">
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#29332D]">{selectedAlert.message}</p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSelectedAlert(null)}
+                className="h-10 rounded-xl border border-[#D4E2D7] bg-white px-4 text-xs font-semibold text-[#29332D]"
+              >
+                Close
+              </button>
+              <Link
+                href={selectedAlert.link || '/nurse/dashboard'}
+                onClick={() => setSelectedAlert(null)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
+              >
+                Go to Action <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        )}
+      </ModalSheet>
     </WorkspaceShell>
   );
 }
@@ -778,7 +885,7 @@ export function NurseHelpPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D]"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#214C38] px-5 text-sm font-semibold text-white hover:bg-[#193B2B]"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 Send Support Request

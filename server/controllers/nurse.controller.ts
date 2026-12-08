@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import type { Response } from 'express';
 import {
@@ -11,6 +12,7 @@ import type { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { analyzeDocumentWithGemini, evaluateScreeningWithGemini } from '../services/ai.service';
 import { formatAssignmentSummaryForRole } from '../services/assignment.service';
 import { addAuditLog, addNotification } from '../services/audit.service';
+import { appendUserConsent } from './privacy.controller';
 import {
   buildVerificationRulesMap,
   evaluateNurseEligibilityForDuty,
@@ -40,6 +42,7 @@ import {
   generateCode,
   resolvePrivateFilePath,
   safeJsonParse,
+  sha256,
 } from '../utils/helpers';
 import {
   applyOpportunitySchema,
@@ -835,6 +838,19 @@ export const uploadDocument = asyncHandler(async (req: AuthenticatedRequest, res
       .prepare('SELECT * FROM nurse_documents WHERE user_id = ? AND doc_type = ?')
       .get(userId, parsedMeta.docType) as any;
 
+    if (
+      existing &&
+      existing.verification_status === 'Verified' &&
+      !['Expired', 'Issue Found', 'Rejected', 'Correction Required'].includes(existing.status)
+    ) {
+      removeUploadedFileSafe(req.file!.path);
+      throw new AppError(
+        409,
+        'This document is already Verified and locked. Contact Maruti Dreamkits Admin if an updated document needs to be replaced.',
+        'DOCUMENT_ALREADY_VERIFIED'
+      );
+    }
+
     let docId: number;
     if (existing) {
       // Archive previous upload into document_versions for full re-upload audit trail
@@ -918,6 +934,39 @@ export const uploadDocument = asyncHandler(async (req: AuthenticatedRequest, res
   res.status(201).json({ ok: true, document: formatDocRow(row, history) });
 });
 
+export const issueDocumentDownloadToken = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const docId = Number(req.params.docId);
+  if (!Number.isInteger(docId) || docId <= 0) {
+    throw new AppError(400, 'Invalid document ID.', 'INVALID_ID');
+  }
+
+  const doc = db.prepare('SELECT id, user_id, doc_type FROM nurse_documents WHERE id = ?').get(docId) as any;
+  if (!doc) {
+    throw new AppError(404, 'Document not found.', 'NOT_FOUND');
+  }
+
+  const isPrivileged = req.user!.role === 'admin' || req.user!.role === 'clinical_reviewer';
+  if (!isPrivileged && doc.user_id !== req.user!.id) {
+    throw new AppError(403, 'Access denied to this private document.', 'FORBIDDEN');
+  }
+
+  const rawToken = crypto.randomBytes(24).toString('hex');
+  const tokenHash = sha256(rawToken);
+  const expiresAt = new Date(Date.now() + 60 * 1000).toISOString(); // 60 seconds
+
+  db.prepare("DELETE FROM document_download_tokens WHERE expires_at < datetime('now')").run();
+  db.prepare(
+    'INSERT INTO document_download_tokens (token_hash, document_id, user_id, expires_at) VALUES (?, ?, ?, ?)'
+  ).run(tokenHash, docId, req.user!.id, expiresAt);
+
+  res.status(201).json({
+    ok: true,
+    downloadToken: rawToken,
+    expiresAt,
+    downloadUrl: `/api/documents/${docId}/file?dt=${rawToken}`,
+  });
+});
+
 export const downloadDocumentFile = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const docId = Number(req.params.docId);
   if (!Number.isInteger(docId) || docId <= 0) {
@@ -929,8 +978,53 @@ export const downloadDocumentFile = asyncHandler(async (req: AuthenticatedReques
     throw new AppError(404, 'Document not found.', 'NOT_FOUND');
   }
 
-  const isPrivileged = req.user!.role === 'admin' || req.user!.role === 'clinical_reviewer';
-  if (!isPrivileged && doc.user_id !== req.user!.id) {
+  let actor = req.user || null;
+  const dtParam = typeof req.query.dt === 'string' ? req.query.dt.trim() : '';
+
+  if (!actor && dtParam) {
+    const dtHash = sha256(dtParam);
+    const tokRow = db
+      .prepare(
+        `SELECT t.id as token_id, t.document_id, t.expires_at, t.used_at,
+                u.id, u.role, u.full_name, u.email, u.mobile, u.is_verified_otp, u.is_active
+         FROM document_download_tokens t
+         JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ?`
+      )
+      .get(dtHash) as any;
+
+    if (!tokRow || tokRow.document_id !== docId) {
+      throw new AppError(401, 'Invalid document download token.', 'INVALID_DOWNLOAD_TOKEN');
+    }
+    if (tokRow.used_at) {
+      throw new AppError(401, 'Document download token has already been used.', 'DOWNLOAD_TOKEN_USED');
+    }
+    if (new Date(tokRow.expires_at).getTime() < Date.now()) {
+      db.prepare('DELETE FROM document_download_tokens WHERE id = ?').run(tokRow.token_id);
+      throw new AppError(401, 'Document download token has expired.', 'DOWNLOAD_TOKEN_EXPIRED');
+    }
+    if (!tokRow.is_active) {
+      throw new AppError(403, 'Account is deactivated.', 'ACCOUNT_INACTIVE');
+    }
+
+    db.prepare("UPDATE document_download_tokens SET used_at = datetime('now') WHERE id = ?").run(tokRow.token_id);
+    actor = {
+      id: tokRow.id,
+      role: tokRow.role,
+      full_name: tokRow.full_name,
+      email: tokRow.email,
+      mobile: tokRow.mobile,
+      is_verified_otp: tokRow.is_verified_otp,
+      is_active: tokRow.is_active,
+    };
+  }
+
+  if (!actor) {
+    throw new AppError(401, 'Authentication required to access private documents.', 'AUTH_REQUIRED');
+  }
+
+  const isPrivileged = actor.role === 'admin' || actor.role === 'clinical_reviewer';
+  if (!isPrivileged && doc.user_id !== actor.id) {
     throw new AppError(403, 'Access denied to this private document.', 'FORBIDDEN');
   }
 
@@ -939,6 +1033,19 @@ export const downloadDocumentFile = asyncHandler(async (req: AuthenticatedReques
     throw new AppError(404, 'Document file is unavailable.', 'FILE_UNAVAILABLE');
   }
 
+  if (isPrivileged) {
+    addAuditLog(
+      actor.id,
+      actor.full_name,
+      actor.role,
+      doc.user_id,
+      'PRIVATE_DOCUMENT_ACCESSED',
+      `Accessed private document ${doc.doc_type} (${doc.file_reference || doc.id})`,
+      { docId: doc.id, docType: doc.doc_type, viaToken: Boolean(dtParam) }
+    );
+  }
+
+  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
   res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
   res.setHeader(
     'Content-Disposition',
@@ -1102,6 +1209,14 @@ export const submitPoliceConsent = asyncHandler(async (req: AuthenticatedRequest
     );
 
     recomputeNurseVerificationStatus(userId);
+    appendUserConsent({
+      userId,
+      consentType: 'police_verification',
+      consentGiven: true,
+      action: 'granted',
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
     addNotification(
       userId,
       'Police Verification Consent Recorded',

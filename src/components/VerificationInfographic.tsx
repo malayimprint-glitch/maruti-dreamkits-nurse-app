@@ -31,7 +31,7 @@ export function VerificationInfographic() {
     {
       num: '02',
       icon: ClipboardCheck,
-      title: tr('Profile & Nursing Credentials', 'प्रोफ़ाइल और नर्सिंग क्रेडेंशियल'),
+      title: tr('Profile & Care Skills', 'प्रोफ़ाइल और देखभाल कौशल'),
       short: tr('Add skills, experience & shift availability.', 'कौशल, अनुभव और शिफ्ट उपलब्धता जोड़ें।'),
       detail: tr(
         'Fill in your clinical experience, nursing credentials, preferred locality, and shift preferences at your own pace.',
@@ -74,7 +74,7 @@ export function VerificationInfographic() {
     if (!autoPlay) return;
     const timer = window.setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % stages.length);
-    }, 3200);
+    }, 3400);
     return () => window.clearInterval(timer);
   }, [autoPlay, stages.length]);
 
@@ -83,13 +83,13 @@ export function VerificationInfographic() {
   const ActiveIcon = activeStage.icon;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
+    <div className="rounded-[26px] border border-[#E6E0D6] bg-white p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#1BA39C]">
+          <p className="text-xs font-semibold text-[#C96B4B]">
             {tr('Interactive Process Flow', 'इंटरैक्टिव प्रक्रिया')}
           </p>
-          <h2 className="mt-0.5 font-display text-lg font-bold text-[#172B4D] sm:text-xl">
+          <h2 className="mt-0.5 font-editorial text-xl font-semibold text-[#232B26] sm:text-2xl">
             {tr('5-Step Verification Journey', '5-चरणीय सत्यापन यात्रा')}
           </h2>
         </div>
@@ -97,18 +97,18 @@ export function VerificationInfographic() {
         <button
           type="button"
           onClick={() => setAutoPlay((v) => !v)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-100"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E4DED3] bg-[#FBF9F5] px-3.5 text-xs font-semibold text-[#232B26] hover:bg-[#F3EDE4] cursor-pointer"
         >
-          {autoPlay ? <Pause className="h-3.5 w-3.5 text-[#145DA0]" /> : <Play className="h-3.5 w-3.5 text-[#145DA0]" />}
+          {autoPlay ? <Pause className="h-3.5 w-3.5 text-[#214C38]" /> : <Play className="h-3.5 w-3.5 text-[#214C38]" />}
           {autoPlay ? tr('Pause', 'रोकें') : tr('Auto Play', 'स्वतः चलाएं')}
         </button>
       </div>
 
       {/* Animated Progress Track */}
-      <div className="relative mt-7">
-        <div className="hidden h-1.5 w-full overflow-hidden rounded-full bg-slate-100 md:block">
+      <div className="relative mt-6">
+        <div className="hidden h-1.5 w-full overflow-hidden rounded-full bg-[#F3EDE4] md:block">
           <motion.div
-            className="h-full rounded-full bg-gradient-to-r from-[#145DA0] to-[#1BA39C]"
+            className="h-full rounded-full bg-[#214C38]"
             animate={{ width: `${progressPct}%` }}
             transition={{ duration: 0.45, ease: 'easeInOut' }}
           />
@@ -130,35 +130,35 @@ export function VerificationInfographic() {
                 }}
                 whileHover={{ y: -2 }}
                 transition={{ duration: 0.18 }}
-                className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors ${
+                className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-colors cursor-pointer ${
                   isActive
-                    ? 'border-[#145DA0] bg-[#F0F7FC]'
+                    ? 'border-[#214C38] bg-[#E4F1E7]/70'
                     : isCompleted
-                    ? 'border-emerald-200 bg-emerald-50/40'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                    ? 'border-[#C8DFCE] bg-[#F4F9F5]'
+                    : 'border-[#E6E0D6] bg-[#FBF9F5] hover:bg-white'
                 }`}
               >
                 <div className="flex w-full items-center justify-between">
                   <motion.div
-                    animate={{ scale: isActive ? 1.08 : 1 }}
-                    transition={{ duration: 0.25 }}
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg ${
+                    animate={{ scale: isActive ? 1.06 : 1 }}
+                    transition={{ duration: 0.2 }}
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl ${
                       isActive
-                        ? 'bg-[#145DA0] text-white'
+                        ? 'bg-[#214C38] text-white'
                         : isCompleted
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-500'
+                        ? 'bg-[#214C38]/85 text-white'
+                        : 'bg-white text-[#5A665F] border border-[#E4DED3]'
                     }`}
                   >
                     {isCompleted ? <CheckCircle2 className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
                   </motion.div>
-                  <span className="font-mono text-xs font-bold text-slate-400">{stage.num}</span>
+                  <span className="font-mono text-xs font-bold text-[#8B968F] tabular-nums">{stage.num}</span>
                 </div>
 
-                <p className={`mt-3 text-xs font-bold ${isActive ? 'text-[#145DA0]' : 'text-[#172B4D]'}`}>
+                <p className={`mt-3 text-xs font-bold ${isActive ? 'text-[#214C38]' : 'text-[#232B26]'}`}>
                   {stage.title}
                 </p>
-                <p className="mt-1 text-[11px] leading-snug text-[#4A5D75]">{stage.short}</p>
+                <p className="mt-1 text-xs leading-snug text-[#4C5A52]">{stage.short}</p>
               </motion.button>
             );
           })}
@@ -168,19 +168,19 @@ export function VerificationInfographic() {
       {/* Active Stage Spotlight */}
       <motion.div
         key={activeStage.num}
-        initial={{ opacity: 0, y: 8 }}
+        initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28 }}
-        className="mt-5 flex flex-col gap-3 rounded-xl border border-[#C5DFEE] bg-[#F8FBFD] p-4 sm:flex-row sm:items-center"
+        transition={{ duration: 0.22 }}
+        className="mt-5 flex flex-col gap-3 rounded-2xl bg-[#F4EFE6] p-4 sm:flex-row sm:items-center sm:p-5"
       >
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#145DA0] text-white">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#214C38] text-white">
           <ActiveIcon className="h-5 w-5" />
         </div>
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-[#1BA39C]">
-            {tr(`Stage ${activeStage.num}`, `चरण ${activeStage.num}`)} — {activeStage.title}
+          <p className="text-xs font-bold text-[#C96B4B]">
+            {tr(`Stage ${activeStage.num}`, `चरण ${activeStage.num}`)} · {activeStage.title}
           </p>
-          <p className="mt-0.5 text-sm leading-relaxed text-[#172B4D]">{activeStage.detail}</p>
+          <p className="mt-0.5 text-[15px] leading-relaxed text-[#232B26]">{activeStage.detail}</p>
         </div>
       </motion.div>
     </div>

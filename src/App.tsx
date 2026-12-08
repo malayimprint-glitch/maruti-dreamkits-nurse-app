@@ -8,16 +8,15 @@ import {
   HowItWorksPage,
   WelcomePage,
 } from '@/pages/public/LandingPages';
-import { DreamCareOsPage } from '@/pages/public/DreamCareOsPage';
 import { HomecareServicesPage } from '@/pages/public/HomecareServicesPage';
 import {
   AboutUsPage,
   ContactHelpPage,
-  PrivacyPolicyPage,
-  TermsOfUsePage,
 } from '@/pages/public/InfoPages';
+import { LegalCentrePage } from '@/pages/public/LegalCentrePage';
 import { LoginPage, RegisterPage } from '@/pages/public/AuthPages';
 import { NurseDashboardPage } from '@/pages/nurse/NurseDashboardPage';
+import { NursePrivacySettingsPage } from '@/pages/nurse/NursePrivacySettingsPage';
 import { NurseProfilePage } from '@/pages/nurse/NurseProfilePage';
 import {
   NurseDocumentsPage,
@@ -73,12 +72,12 @@ function AppRoutes() {
       <Route path="/" component={WelcomePage} />
       <Route path="/how-it-works" component={HowItWorksPage} />
       <Route path="/documents-required" component={DocumentsRequiredPage} />
-      <Route path="/dreamcare-os" component={DreamCareOsPage} />
       <Route path="/homecare-services" component={HomecareServicesPage} />
       <Route path="/about" component={AboutUsPage} />
       <Route path="/contact" component={ContactHelpPage} />
-      <Route path="/privacy" component={PrivacyPolicyPage} />
-      <Route path="/terms" component={TermsOfUsePage} />
+      <Route path="/legal">{() => <LegalCentrePage initialTab="privacy" />}</Route>
+      <Route path="/privacy">{() => <LegalCentrePage initialTab="privacy" />}</Route>
+      <Route path="/terms">{() => <LegalCentrePage initialTab="terms" />}</Route>
       <Route path="/register" component={RegisterPage} />
       <Route path="/login" component={LoginPage} />
 
@@ -96,6 +95,7 @@ function AppRoutes() {
       <Route path="/nurse/community">{() => <ProtectedRoute roles={['nurse']} component={NurseCommunityPage} />}</Route>
       <Route path="/nurse/notifications">{() => <ProtectedRoute roles={['nurse']} component={NurseNotificationsPage} />}</Route>
       <Route path="/nurse/help">{() => <ProtectedRoute roles={['nurse']} component={NurseHelpPage} />}</Route>
+      <Route path="/nurse/privacy-settings">{() => <ProtectedRoute roles={['nurse']} component={NursePrivacySettingsPage} />}</Route>
 
       {/* Admin & Clinical Reviewer Portal Routes */}
       <Route path="/admin/dashboard">{() => <ProtectedRoute roles={['admin', 'clinical_reviewer']} component={AdminDashboardPage} />}</Route>

@@ -26,34 +26,34 @@ const STATUS_STYLES: Record<string, string> = {
   'Possible Match': 'bg-teal-50 text-teal-800 border-teal-200',
   Upcoming: 'bg-teal-50 text-teal-800 border-teal-200',
   'Daily Observation': 'bg-teal-50 text-teal-800 border-teal-200',
-  'Care Update': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Shift Handover': 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  'Care Update': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Shift Handover': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/60',
 
-  Submitted: 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Under Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Under Admin Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Under Clinical Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Under Assessment': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Assessment Scheduled': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  Submitted: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Under Review': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Under Admin Review': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Under Clinical Review': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Under Assessment': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Assessment Scheduled': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
   'Assessment Booking Required': 'bg-teal-50 text-teal-800 border-teal-200',
-  'Recommend Practical Assessment': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Recommend Practical Assessment': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
   Shortlisted: 'bg-teal-50 text-teal-800 border-teal-200',
-  'Offer Received': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Offer Received': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
   'Duty Offer Received': 'bg-teal-50 text-teal-800 border-teal-200',
   Sent: 'bg-teal-50 text-teal-800 border-teal-200',
-  Viewed: 'bg-blue-50 text-[#145DA0] border-blue-200',
-  Uploaded: 'bg-blue-50 text-[#145DA0] border-blue-200',
-  Initiated: 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Consent Submitted': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Pending Clearance': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'Slot Booked': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  'In Progress': 'bg-blue-50 text-[#145DA0] border-blue-200',
-  Accepted: 'bg-blue-50 text-[#145DA0] border-blue-200',
-  Offered: 'bg-blue-50 text-[#145DA0] border-blue-200',
-  Open: 'bg-blue-50 text-[#145DA0] border-blue-200',
+  Viewed: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  Uploaded: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  Initiated: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Consent Submitted': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Pending Clearance': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'Slot Booked': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  'In Progress': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  Accepted: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  Offered: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
+  Open: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
   'Reviewed - Kept': 'bg-emerald-50 text-emerald-800 border-emerald-200',
   'Reviewed - Hidden': 'bg-red-50 text-red-800 border-red-200',
-  Dismissed: 'bg-slate-100 text-slate-600 border-slate-200',
+  Dismissed: 'bg-stone-100 text-stone-600 border-stone-200',
 
   Draft: 'bg-slate-100 text-slate-700 border-slate-200',
   Incomplete: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -109,17 +109,19 @@ const STATUS_STYLES: Record<string, string> = {
   Revoked: 'bg-red-50 text-red-800 border-red-200',
   Declined: 'bg-red-50 text-red-800 border-red-200',
   High: 'bg-red-50 text-red-800 border-red-200',
-  New: 'bg-blue-50 text-[#145DA0] border-blue-200',
+  New: 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
   Contacted: 'bg-teal-50 text-teal-800 border-teal-200',
-  'Demo Scheduled': 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  'Demo Scheduled': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/60',
   'Demo Completed': 'bg-teal-50 text-teal-800 border-teal-200',
   'Proposal Sent': 'bg-amber-50 text-amber-800 border-amber-200',
   Converted: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  'Not Proceeding': 'bg-slate-100 text-slate-600 border-slate-200',
-  'Requirement Under Review': 'bg-blue-50 text-[#145DA0] border-blue-200',
+  'Not Proceeding': 'bg-stone-100 text-stone-600 border-stone-200',
+  'Requirement Under Review': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/50',
   'Professional Search': 'bg-amber-50 text-amber-800 border-amber-200',
   'Coordination in Progress': 'bg-teal-50 text-teal-800 border-teal-200',
-  Closed: 'bg-slate-100 text-slate-600 border-slate-200',
+  Closed: 'bg-stone-100 text-stone-600 border-stone-200',
+  Escalated: 'bg-red-50 text-red-800 border-red-200',
+  'Not Uploaded': 'bg-stone-100 text-stone-600 border-stone-200',
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -141,7 +143,7 @@ export function SurfaceCard({
   className?: string;
 }) {
   return (
-    <div className={`rounded-xl border border-slate-200 bg-white ${className}`}>
+    <div className={`rounded-2xl border border-[#DCE6DE] bg-white shadow-[0_1px_3px_rgba(33,76,56,0.04)] ${className}`}>
       {children}
     </div>
   );
@@ -157,7 +159,7 @@ export function InlineNotice({
   children: ReactNode;
 }) {
   const styles = {
-    info: 'bg-[#F0F7FC] border-[#C5DFEE] text-[#145DA0]',
+    info: 'bg-[#E4F1E7]/75 border-[#8EAA91]/60 text-[#214C38]',
     warning: 'bg-amber-50 border-amber-200 text-amber-900',
     success: 'bg-emerald-50 border-emerald-200 text-emerald-900',
     error: 'bg-red-50 border-red-200 text-red-900',
@@ -171,11 +173,11 @@ export function InlineNotice({
   }[tone];
 
   return (
-    <div className={`flex items-start gap-3 rounded-xl border px-4 py-3.5 text-sm ${styles}`}>
+    <div className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${styles}`}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1 space-y-0.5">
         {title && <p className="font-semibold">{title}</p>}
-        <div className="text-sm leading-relaxed opacity-95">{children}</div>
+        <div className="text-xs sm:text-sm leading-relaxed opacity-95">{children}</div>
       </div>
     </div>
   );
@@ -193,10 +195,74 @@ export function SectionHeader({
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#172B4D]">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-[#4A5D75]">{subtitle}</p>}
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#29332D]">{title}</h1>
+        {subtitle && <p className="mt-1 text-xs sm:text-sm text-[#4C5D53]">{subtitle}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+export function ModalSheet({
+  open,
+  title,
+  subtitle,
+  onClose,
+  children,
+  footer,
+  maxWidthClass = 'sm:max-w-lg',
+}: {
+  open: boolean;
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  maxWidthClass?: string;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#29332D]/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+    >
+      <div
+        className={`flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl border border-[#DCE6DE] bg-white shadow-2xl sm:rounded-2xl ${maxWidthClass}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-[#DCE6DE] sm:hidden" />
+        <div className="flex items-start justify-between gap-3 border-b border-[#E4F1E7] px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="font-display text-base font-bold text-[#29332D] sm:text-lg">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-xs text-[#4C5D53]">{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#4C5D53] hover:bg-[#E4F1E7] hover:text-[#214C38] cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {footer && (
+          <div className="border-t border-[#E4F1E7] bg-[#F8F7F1]/70 px-5 py-3.5 pb-safe">{footer}</div>
+        )}
+      </div>
     </div>
   );
 }
@@ -239,15 +305,15 @@ export function ConfirmModal({
   if (!open) return null;
 
   const btnStyle = {
-    primary: 'bg-[#145DA0] hover:bg-[#0F487D] text-white',
-    success: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+    primary: 'bg-[#214C38] hover:bg-[#1a3d2d] text-white',
+    success: 'bg-emerald-700 hover:bg-emerald-800 text-white',
     warning: 'bg-amber-600 hover:bg-amber-700 text-white',
     danger: 'bg-red-600 hover:bg-red-700 text-white',
   }[tone];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#29332D]/50 p-0 sm:p-4">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border border-[#DCE6DE] bg-white p-6 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-lg font-bold text-[#172B4D]">{title}</h3>
           <button

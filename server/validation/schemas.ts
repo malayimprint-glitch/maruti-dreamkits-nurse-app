@@ -8,6 +8,7 @@ import {
   BADGE_STATUSES,
   CLINICAL_RECOMMENDATIONS,
   COMMUNITY_CATEGORIES,
+  CONSENT_DEFINITIONS,
   DOCUMENT_TYPES,
   DUTY_RISK_CLASSIFICATIONS,
   DUTY_STATUSES,
@@ -16,6 +17,8 @@ import {
   FAMILY_DUTY_TYPES,
   FAMILY_ENQUIRY_STATUSES,
   POLICE_STATUSES,
+  PRIVACY_REQUEST_STATUSES,
+  PRIVACY_REQUEST_TYPES,
   PROFILE_STATUSES,
   SCREENING_REVIEW_STATUSES,
   SKILL_ASSESSMENT_STATUSES,
@@ -26,6 +29,15 @@ import { AppError } from '../utils/errors';
 
 const docTypeKeys = DOCUMENT_TYPES.map((d) => d.key) as [string, ...string[]];
 
+const strongStaffPasswordSchema = z
+  .string()
+  .min(12, 'Staff / Admin password must be at least 12 characters long.')
+  .max(128)
+  .refine(
+    (v) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v) && /[^A-Za-z0-9]/.test(v),
+    'Staff / Admin password must include uppercase, lowercase, a number, and a special character.'
+  );
+
 export const registerSchema = z.object({
   fullName: z.string().trim().min(2, 'Please enter your full legal name.').max(120),
   email: z.string().trim().toLowerCase().email('Please enter a valid email address.'),
@@ -34,6 +46,13 @@ export const registerSchema = z.object({
     .transform((v) => v.replace(/\D/g, '').slice(-10))
     .refine((v) => v.length === 10, 'Please enter a valid 10-digit Indian mobile number.'),
   password: z.string().min(8, 'Password must be at least 8 characters long.').max(128),
+  consentTermsPrivacy: z
+    .boolean()
+    .refine((v) => v === true, 'Please accept the Terms of Use and Privacy Policy to register.'),
+  consentDataProcessing: z
+    .boolean()
+    .refine((v) => v === true, 'Please confirm consent to process your personal and verification data.'),
+  consentOptionalComms: z.boolean().optional().default(false),
 });
 
 export const resendOtpSchema = z.object({
@@ -58,7 +77,7 @@ export const staffLoginSchema = z.object({
 export const adminClaimSchema = z.object({
   fullName: z.string().trim().min(2).max(120).optional().default('Maruti Dreamkits Admin'),
   email: z.string().trim().toLowerCase().email('Please provide a valid Admin email address.'),
-  password: z.string().min(10, 'Admin password must be at least 10 characters long.').max(128),
+  password: strongStaffPasswordSchema,
 });
 
 export const createStaffSchema = z.object({
@@ -69,7 +88,7 @@ export const createStaffSchema = z.object({
     .transform((v) => v.replace(/\D/g, '').slice(-10))
     .refine((v) => v.length === 10, 'Valid 10-digit mobile number is required.'),
   role: z.enum(['clinical_reviewer', 'admin'] as const),
-  password: z.string().min(10, 'Staff password must be at least 10 characters long.').max(128),
+  password: strongStaffPasswordSchema,
 });
 
 export const referenceSchema = z.object({
@@ -513,6 +532,36 @@ export const familyCareEnquirySchema = z.object({
 export const updateFamilyEnquirySchema = z.object({
   status: z.enum(FAMILY_ENQUIRY_STATUSES).optional(),
   internal_notes: z.string().trim().max(3000).optional(),
+});
+
+const consentKeys = CONSENT_DEFINITIONS.map((c) => c.key) as [string, ...string[]];
+
+export const recordConsentSchema = z.object({
+  consent_type: z.enum(consentKeys, { message: 'Invalid consent category.' }),
+  consent_given: z.boolean(),
+});
+
+export const createPrivacyRequestSchema = z.object({
+  request_type: z.enum(PRIVACY_REQUEST_TYPES, { message: 'Please select a valid request type.' }),
+  subject: z.string().trim().min(5, 'Please provide a clear subject (5+ characters).').max(160),
+  details: z.string().trim().min(15, 'Please describe your request or grievance in detail (15+ characters).').max(2500),
+});
+
+export const updatePrivacyRequestSchema = z.object({
+  status: z.enum(PRIVACY_REQUEST_STATUSES),
+  admin_response: z.string().trim().min(4, 'Please enter a response note (4+ characters).').max(2000),
+});
+
+export const updateLegalConfigSchema = z.object({
+  legal_entity_name: z.string().trim().min(2).max(200).optional(),
+  registered_address: z.string().trim().min(5).max(400).optional(),
+  privacy_contact_email: z.string().trim().min(4).max(200).optional(),
+  grievance_officer_name: z.string().trim().min(2).max(160).optional(),
+  grievance_officer_contact: z.string().trim().min(4).max(200).optional(),
+  grievance_response_timeline: z.string().trim().min(4).max(300).optional(),
+  retention_period_summary: z.string().trim().min(4).max(500).optional(),
+  refund_terms_summary: z.string().trim().min(4).max(500).optional(),
+  legal_effective_date: z.string().trim().min(4).max(120).optional(),
 });
 
 export function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {

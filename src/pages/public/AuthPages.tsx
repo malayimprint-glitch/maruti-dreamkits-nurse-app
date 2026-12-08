@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ArrowRight, KeyRound, Loader2, ShieldCheck, Stethoscope, UserCheck } from 'lucide-react';
-import { PublicShell } from '@/components/layout/PortalShell';
+import { ArrowRight, KeyRound, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
+import { PORTAL_LOGO_SRC, PublicShell } from '@/components/layout/PortalShell';
 import { InlineNotice, SurfaceCard } from '@/components/ui-kit';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
@@ -17,6 +17,9 @@ export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
+  const [consentTermsPrivacy, setConsentTermsPrivacy] = useState(false);
+  const [consentDataProcessing, setConsentDataProcessing] = useState(false);
+  const [consentOptionalComms, setConsentOptionalComms] = useState(false);
   const [otp, setOtp] = useState('');
   const [devOtpPreview, setDevOtpPreview] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
@@ -32,11 +35,23 @@ export function RegisterPage() {
   const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!consentTermsPrivacy || !consentDataProcessing) {
+      setError('Please review the Personal Data Notice and confirm the two required consent checkboxes.');
+      return;
+    }
     setBusy(true);
     try {
       const res = await apiRequest('/api/auth/register', {
         method: 'POST',
-        body: { fullName, email, mobile, password },
+        body: {
+          fullName,
+          email,
+          mobile,
+          password,
+          consentTermsPrivacy,
+          consentDataProcessing,
+          consentOptionalComms,
+        },
       });
       setEmail(res.email);
       setDevOtpPreview(res.devOtpPreview || '');
@@ -86,10 +101,12 @@ export function RegisterPage() {
     <PublicShell>
       <div className="mx-auto max-w-lg px-4 py-10 sm:px-6">
         <SurfaceCard className="p-6 sm:p-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F4FB] text-[#145DA0]">
-              <Stethoscope className="h-5 w-5" />
-            </div>
+          <div className="space-y-3">
+            <img
+              src={PORTAL_LOGO_SRC}
+              alt="Maruti Dreamkits — MD Nurse"
+              className="h-10 w-auto object-contain"
+            />
             <div>
               <h1 className="font-display text-2xl font-bold text-[#172B4D]">
                 {step === 'details'
@@ -175,19 +192,89 @@ export function RegisterPage() {
                 />
               </div>
 
+              {/* Concise Personal Data Notice + Granular Consents (Unbundled) */}
+              <div className="rounded-xl border border-[#8EAA91]/50 bg-[#F8F7F1] p-3.5 text-xs text-[#29332D]/85 space-y-2.5">
+                <p className="font-bold text-[#214C38]">
+                  {tr('Personal Data Notice (Summary)', 'व्यक्तिगत डेटा सूचना (संक्षेप)')}
+                </p>
+                <p className="leading-relaxed">
+                  {tr(
+                    'Maruti Dreamkits collects your name, mobile, email, professional credentials, and verification documents strictly for nurse onboarding, Admin verification, and eligible care opportunity matching. You can manage consents or submit data/grievance requests anytime in Privacy & Settings.',
+                    'मारुति ड्रीमकिट्स आपका नाम, मोबाइल, ईमेल, योग्यता और दस्तावेज़ केवल नर्स पंजीकरण, एडमिन सत्यापन और उपयुक्त केयर अवसरों के लिए एकत्र करता है।'
+                  )}{' '}
+                  <Link href="/legal" className="font-bold text-[#214C38] underline">
+                    {tr('Read Legal & Privacy Centre', 'गोपनीयता और कानूनी केंद्र पढ़ें')}
+                  </Link>
+                </p>
+
+                <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={consentTermsPrivacy}
+                    onChange={(e) => setConsentTermsPrivacy(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#8EAA91] accent-[#214C38]"
+                  />
+                  <span>
+                    <strong>*</strong> {tr('I accept the', 'मैं स्वीकार करता/करती हूँ')}{' '}
+                    <Link href="/terms" className="font-bold text-[#214C38] underline">
+                      {tr('Terms of Use', 'उपयोग की शर्तें')}
+                    </Link>{' '}
+                    {tr('and', 'और')}{' '}
+                    <Link href="/privacy" className="font-bold text-[#214C38] underline">
+                      {tr('Privacy Policy', 'गोपनीयता नीति')}
+                    </Link>
+                    .
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={consentDataProcessing}
+                    onChange={(e) => setConsentDataProcessing(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#8EAA91] accent-[#214C38]"
+                  />
+                  <span>
+                    <strong>*</strong>{' '}
+                    {tr(
+                      'I consent to Maruti Dreamkits processing my personal, qualification, and uploaded verification data for nurse onboarding and review.',
+                      'मैं नर्स पंजीकरण और सत्यापन के लिए अपने व्यक्तिगत और दस्तावेज़ डेटा के उपयोग की सहमति देता/देती हूँ।'
+                    )}
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 cursor-pointer border-t border-[#E4F1E7] pt-2">
+                  <input
+                    type="checkbox"
+                    checked={consentOptionalComms}
+                    onChange={(e) => setConsentOptionalComms(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#8EAA91] accent-[#214C38]"
+                  />
+                  <span className="text-[#29332D]/75">
+                    <strong>{tr('(Optional)', '(वैकल्पिक)')}</strong>{' '}
+                    {tr(
+                      'Send me care opportunity alerts, training updates, and non-essential portal notifications. (You can opt out anytime.)',
+                      'मुझे केयर अवसर अलर्ट और प्रशिक्षण अपडेट भेजें (कभी भी बंद किया जा सकता है)।'
+                    )}
+                  </span>
+                </label>
+              </div>
+
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#145DA0] text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#214C38] text-sm font-semibold text-white hover:bg-[#1a3d2d] disabled:opacity-60 cursor-pointer"
               >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 {tr('Continue & Send OTP', 'आगे बढ़ें और OTP भेजें')}
                 <ArrowRight className="h-4 w-4" />
               </button>
 
-              <p className="pt-2 text-center text-sm text-[#4A5D75]">
+              <p className="pt-2 text-center text-sm text-[#29332D]/75">
                 {tr('Already have an account?', 'पहले से खाता है?')}{' '}
-                <Link href="/login" className="font-semibold text-[#145DA0] hover:underline">
+                <Link href="/login" className="font-semibold text-[#214C38] hover:underline">
                   {tr('Sign in', 'साइन इन करें')}
                 </Link>
               </p>
@@ -384,6 +471,13 @@ export function LoginPage() {
     <PublicShell>
       <div className="mx-auto max-w-lg space-y-5 px-4 py-10 sm:px-6">
         <SurfaceCard className="p-6 sm:p-8">
+          <div className="mb-5 flex justify-center">
+            <img
+              src={PORTAL_LOGO_SRC}
+              alt="Maruti Dreamkits — MD Nurse"
+              className="h-10 w-auto object-contain"
+            />
+          </div>
           <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1">
             <button
               type="button"

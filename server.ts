@@ -17,10 +17,56 @@ async function startServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Security headers (kept iframe-friendly for preview)
-  app.use((_req, res, next) => {
+  // Security headers (kept iframe-friendly for preview; never sets wildcard CORS)
+  const allowedOrigins = new Set(
+    String(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=()');
+
+    const origin = req.headers.origin;
+    if (origin) {
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      let isSameHost = false;
+      try {
+        const parsed = new URL(origin);
+        isSameHost = Boolean(host && parsed.host === host);
+      } catch {
+        isSameHost = false;
+      }
+
+      if (isSameHost || allowedOrigins.has(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      } else if (req.path.startsWith('/api')) {
+        if (req.method === 'OPTIONS') {
+          res.status(403).end();
+          return;
+        }
+      }
+    }
+
+    if (req.method === 'OPTIONS' && req.path.startsWith('/api')) {
+      res.status(204).end();
+      return;
+    }
+
+    next();
+  });
+
+  // Never allow browser/proxy/SW caching of API payloads containing PII, auth tokens, or patient data
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     next();
   });
 

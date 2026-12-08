@@ -29,6 +29,9 @@ import {
   LEGACY_SKILL_LABELS,
   MATCH_CLASSIFICATIONS,
   POLICE_STATUSES,
+  POLICY_VERSIONS,
+  PRIVACY_REQUEST_STATUSES,
+  PRIVACY_REQUEST_TYPES,
   PROFILE_STATUSES,
   SCREENING_QUESTIONS,
   SCREENING_REVIEW_STATUSES,
@@ -51,6 +54,7 @@ import { authRouter } from './auth.routes';
 import { communityRouter } from './community.routes';
 import { enquiryRouter } from './enquiry.routes';
 import { nurseRouter } from './nurse.routes';
+import { privacyRouter } from './privacy.routes';
 
 export const apiRouter = Router();
 
@@ -131,6 +135,9 @@ apiRouter.get('/meta', (_req, res) => {
     familyCareCategories: FAMILY_CARE_CATEGORIES,
     familyDutyTypes: FAMILY_DUTY_TYPES,
     familyEnquiryStatuses: FAMILY_ENQUIRY_STATUSES,
+    policyVersions: POLICY_VERSIONS,
+    privacyRequestTypes: PRIVACY_REQUEST_TYPES,
+    privacyRequestStatuses: PRIVACY_REQUEST_STATUSES,
   });
 });
 
@@ -138,6 +145,7 @@ apiRouter.get('/verification-rules', requireAuth, listVerificationRulesControlle
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/enquiries', enquiryRouter);
+apiRouter.use('/', privacyRouter);
 apiRouter.use('/', nurseRouter);
 apiRouter.use('/', assignmentRouter);
 apiRouter.use('/', communityRouter);

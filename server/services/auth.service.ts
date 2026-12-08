@@ -1,12 +1,63 @@
 import crypto from 'crypto';
 import { db, runInTransaction } from '../db/connection';
 import type { AuthUser } from '../middleware/auth.middleware';
+import { addAuditLog } from './audit.service';
 import { AppError } from '../utils/errors';
 import { hashPasswordSync, sha256, verifyPasswordSync } from '../utils/helpers';
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_OTP_ATTEMPTS = 5;
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function assertAccountNotLocked(user: any): void {
+  if (!user?.locked_until) return;
+  const lockExpiry = new Date(user.locked_until).getTime();
+  if (Number.isFinite(lockExpiry) && lockExpiry > Date.now()) {
+    const minsRemaining = Math.max(1, Math.ceil((lockExpiry - Date.now()) / 60000));
+    throw new AppError(
+      429,
+      `Account temporarily locked due to repeated failed sign-in attempts. Please try again in ${minsRemaining} minute(s).`,
+      'ACCOUNT_LOCKED'
+    );
+  }
+}
+
+export function recordFailedLoginAttempt(user: any): void {
+  if (!user?.id) return;
+  const nextCount = Number(user.failed_login_attempts || 0) + 1;
+  if (nextCount >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    const lockedUntil = new Date(Date.now() + LOGIN_LOCKOUT_MS).toISOString();
+    db.prepare('UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?').run(
+      nextCount,
+      lockedUntil,
+      user.id
+    );
+    addAuditLog(
+      user.id,
+      user.full_name || 'Unknown',
+      user.role || 'nurse',
+      user.role === 'nurse' ? user.id : null,
+      'ACCOUNT_TEMP_LOCKED',
+      `Locked account for 15 minutes after ${nextCount} failed sign-in attempts`,
+      { failedAttempts: nextCount, lockedUntil }
+    );
+  } else {
+    db.prepare('UPDATE users SET failed_login_attempts = ? WHERE id = ?').run(nextCount, user.id);
+  }
+}
+
+export function clearFailedLoginAttempts(userId: number): void {
+  db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(userId);
+}
 
 export function createSession(userId: number): { token: string; expiresAt: string } {
   const token = crypto.randomBytes(32).toString('hex');
@@ -18,7 +69,9 @@ export function createSession(userId: number): { token: string; expiresAt: strin
     db.prepare(
       "INSERT INTO sessions (user_id, token_hash, expires_at, last_seen_at) VALUES (?, ?, ?, datetime('now'))"
     ).run(userId, tokenHash, expiresAt);
-    db.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?").run(userId);
+    db.prepare("UPDATE users SET last_login_at = datetime('now'), failed_login_attempts = 0, locked_until = NULL WHERE id = ?").run(
+      userId
+    );
   });
 
   return { token, expiresAt };
@@ -82,7 +135,7 @@ export function verifyOtpForEmail(email: string, otp: string): AuthUser {
     throw new AppError(400, 'Verification code has expired. Please resend a new code.', 'OTP_EXPIRED');
   }
 
-  if (latestOtp.code_hash !== sha256(String(otp).trim())) {
+  if (!timingSafeStringEqual(String(latestOtp.code_hash), sha256(String(otp).trim()))) {
     db.prepare('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?').run(latestOtp.id);
     throw new AppError(400, 'Invalid verification code. Please check and try again.', 'OTP_INVALID');
   }
@@ -134,7 +187,11 @@ export function authenticateStaff(email: string, password: string): AuthUser {
   const envPass = getEnvAdminPasscode();
   const normalizedEmail = email.trim().toLowerCase();
 
-  if (envPass && password === envPass && (!normalizedEmail || normalizedEmail === 'admin@marutidreamkits.com')) {
+  if (
+    envPass &&
+    timingSafeStringEqual(password, envPass) &&
+    (!normalizedEmail || normalizedEmail === 'admin@marutidreamkits.com')
+  ) {
     const admin = ensureEnvAdminUser();
     if (admin) return admin;
   }
@@ -145,13 +202,20 @@ export function authenticateStaff(email: string, password: string): AuthUser {
         .get(normalizedEmail) as any)
     : (db.prepare("SELECT * FROM users WHERE role = 'admin' AND is_active = 1 LIMIT 1").get() as any);
 
+  if (staff) {
+    assertAccountNotLocked(staff);
+  }
+
   if (!staff || !verifyPasswordSync(password, staff.password_hash)) {
+    if (staff) recordFailedLoginAttempt(staff);
     throw new AppError(401, 'Invalid Staff / Admin credentials.', 'INVALID_CREDENTIALS');
   }
 
   if (!staff.is_active) {
     throw new AppError(403, 'This staff account is deactivated. Contact Maruti Dreamkits Admin.', 'ACCOUNT_INACTIVE');
   }
+
+  clearFailedLoginAttempts(staff.id);
 
   return {
     id: staff.id,

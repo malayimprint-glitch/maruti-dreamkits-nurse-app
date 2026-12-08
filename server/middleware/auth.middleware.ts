@@ -128,6 +128,15 @@ export function requireAuth(req: AuthenticatedRequest, _res: Response, next: Nex
   next();
 }
 
+export function optionalAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    next();
+    return;
+  }
+  requireAuth(req, _res, next);
+}
+
 export function requireRole(...roles: UserRole[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     requireAuth(req, res, (err) => {

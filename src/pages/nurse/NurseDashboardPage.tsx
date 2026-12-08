@@ -12,6 +12,7 @@ import {
   FileCheck2,
   FileText,
   HelpCircle,
+  Info,
   Loader2,
   MessageSquare,
   ShieldCheck,
@@ -19,7 +20,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { apiRequest } from '@/lib/api';
 import { useLanguage } from '@/context/language-context';
 
@@ -28,6 +29,8 @@ export function NurseDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [activeModal, setActiveModal] = useState<'readiness' | 'verification' | 'plan' | null>(null);
+  const [selectedOffer, setSelectedOffer] = useState<any>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,8 +52,8 @@ export function NurseDashboardPage() {
   if (loading) {
     return (
       <WorkspaceShell>
-        <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-500">
-          <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" />
+        <div className="flex h-64 items-center justify-center gap-2 text-sm text-[#4A5A52]">
+          <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" />
           Loading your Nurse Portal workspace...
         </div>
       </WorkspaceShell>
@@ -70,7 +73,8 @@ export function NurseDashboardPage() {
   const {
     user,
     profile,
-    documents,
+    documents = [],
+    nurseSkills = [],
     police,
     screening,
     badge,
@@ -91,6 +95,19 @@ export function NurseDashboardPage() {
   const status: string = profile.application_status;
   const feeAmount = badge?.fee_amount ?? data.platformSettings?.verified_badge_fee_inr ?? 500;
   const activeAssignment = (assignments || []).find((a: any) => a.status === 'Active');
+
+  const verifiedSkillsCount = (nurseSkills || []).filter((s: any) =>
+    ['Approved', 'Verified', 'Competency Confirmed'].includes(s.assessment_status)
+  ).length;
+  const totalSkillsCount = (nurseSkills || []).length;
+  const clinicalSkillSummary =
+    totalSkillsCount === 0
+      ? 'Not Declared'
+      : verifiedSkillsCount === totalSkillsCount
+        ? 'Clinical Verified'
+        : verifiedSkillsCount > 0
+          ? `${verifiedSkillsCount}/${totalSkillsCount} Verified`
+          : 'Self-Declared';
 
   // Compute Next Most Important Action prominently
   const nextAction = (() => {
@@ -258,27 +275,39 @@ export function NurseDashboardPage() {
 
   return (
     <WorkspaceShell>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <SectionHeader
           title={`${tr('Welcome', 'नमस्ते')}, ${user.full_name.split(' ')[0]}`}
           subtitle={`${tr('Application ID', 'आवेदन आईडी')}: ${profile.application_id || 'Draft'}`}
-          action={<StatusBadge status={status} />}
+          action={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveModal('readiness')}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4E2D7] bg-white px-2.5 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
+              >
+                <Info className="h-3.5 w-3.5" />
+                {tr('5 Statuses', '5 स्थितियां')}
+              </button>
+              <StatusBadge status={status} />
+            </div>
+          }
         />
 
         {/* Prominent Next Most Important Action Card */}
         {nextAction && (
-          <SurfaceCard className="border-[#145DA0]/30 bg-gradient-to-r from-[#F0F7FC] to-white p-5">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <SurfaceCard className="border-[#214C38]/25 bg-gradient-to-r from-[#E4F1E7] to-[#F8F7F1] p-4 sm:p-5">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#145DA0]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#214C38]">
                   {nextAction.eyebrow}
                 </p>
-                <h2 className="text-base font-bold text-[#172B4D]">{nextAction.title}</h2>
-                <p className="text-xs leading-relaxed text-[#4A5D75]">{nextAction.desc}</p>
+                <h2 className="text-base font-bold text-[#29332D]">{nextAction.title}</h2>
+                <p className="text-xs leading-relaxed text-[#4A5A52]">{nextAction.desc}</p>
               </div>
               <Link
                 href={nextAction.href}
-                className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#145DA0] px-5 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#214C38] px-5 text-xs font-semibold text-white hover:bg-[#193B2B]"
               >
                 {nextAction.cta} <ArrowRight className="h-4 w-4" />
               </Link>
@@ -336,7 +365,7 @@ export function NurseDashboardPage() {
               </p>
               <Link
                 href="/nurse/verified-badge"
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
               >
                 <Award className="h-4 w-4" />
                 {badge?.badge_status === 'Verified'
@@ -365,65 +394,106 @@ export function NurseDashboardPage() {
           </InlineNotice>
         )}
 
-        {/* Clear Separation: Profile Approval vs Verified Badge vs Subscription Status */}
+        {/* Clear 5-Status Governance Strip (Never conflates completion with clinical competency) */}
         <SurfaceCard className="p-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:divide-x sm:divide-slate-200">
-            <div className="flex items-center justify-between gap-2 sm:pr-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Profile Approval</p>
-                <p className="mt-0.5 text-xs text-[#4A5D75]">Free portal registration & verification</p>
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#4A5A52]">
+              {tr('Your 5 Independent Portal Statuses', 'आपकी 5 स्वतंत्र पोर्टल स्थितियां')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveModal('readiness')}
+              className="text-xs font-semibold text-[#214C38] hover:underline"
+            >
+              {tr('What each status means →', 'विवरण देखें →')}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <button
+              type="button"
+              onClick={() => setActiveModal('readiness')}
+              className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-2.5 text-left transition-colors hover:border-[#8EAA91]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6C62]">1. Profile Form</p>
+              <p className="mt-1 font-mono text-base font-extrabold text-[#214C38] tabular-nums">{completion.percent}%</p>
+              <p className="text-[10px] text-[#5A6C62]">Data completeness only</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal('readiness')}
+              className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-2.5 text-left transition-colors hover:border-[#8EAA91]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6C62]">2. Profile Approval</p>
+              <div className="mt-1">
+                <StatusBadge status={status} />
               </div>
-              <StatusBadge status={status} />
-            </div>
-            <div className="flex items-center justify-between gap-2 sm:px-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Verified Badge</p>
-                <p className="mt-0.5 text-xs text-[#4A5D75]">Optional practical assessment</p>
+              <p className="mt-1 text-[10px] text-[#5A6C62]">Free Admin review</p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal('verification')}
+              className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-2.5 text-left transition-colors hover:border-[#8EAA91]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6C62]">3. Clinical Skills</p>
+              <p className="mt-1 text-xs font-bold text-[#29332D]">{clinicalSkillSummary}</p>
+              <p className="mt-0.5 text-[10px] text-[#5A6C62]">Reviewed separately</p>
+            </button>
+
+            <Link
+              href="/nurse/verified-badge"
+              className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-2.5 text-left transition-colors hover:border-[#8EAA91]"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#5A6C62]">4. Verified Badge</p>
+              <div className="mt-1">
+                <StatusBadge status={badge?.badge_status || 'Not Available'} />
               </div>
-              <StatusBadge status={badge?.badge_status || 'Not Available'} />
-            </div>
-            <div className="flex items-center justify-between gap-2 sm:pl-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Subscription Plan</p>
-                <p className="mt-0.5 text-xs text-[#4A5D75]">
-                  {entitlement
-                    ? entitlement.monthlyLimit < 0
-                      ? `${entitlement.usedThisMonth} applied this month (Unlimited)`
-                      : `${entitlement.remainingThisMonth}/${entitlement.monthlyLimit} applications left • resets ${entitlement.resetsOnLabel}`
-                    : 'Nurse marketplace access tier'}
-                </p>
-              </div>
-              <span className="inline-flex shrink-0 items-center rounded-md border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800">
-                {entitlement?.planName || subscriptionStatus}
-              </span>
-            </div>
+              <p className="mt-1 text-[10px] text-[#5A6C62]">Optional ₹{feeAmount} check</p>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal('plan')}
+              className="col-span-2 rounded-xl border border-[#DCE8DF] bg-[#E4F1E7]/50 p-2.5 text-left transition-colors hover:border-[#214C38] sm:col-span-1"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#214C38]">5. Subscription</p>
+              <p className="mt-1 text-xs font-extrabold text-[#214C38]">{entitlement?.planName || subscriptionStatus}</p>
+              <p className="mt-0.5 text-[10px] text-[#4A5A52]">
+                {entitlement
+                  ? entitlement.monthlyLimit < 0
+                    ? `${entitlement.usedThisMonth} applied (Unlimited)`
+                    : `${entitlement.remainingThisMonth}/${entitlement.monthlyLimit} left • ${entitlement.resetsOnLabel}`
+                  : 'Marketplace tier'}
+              </p>
+            </button>
           </div>
         </SurfaceCard>
 
-        {/* Onsurity-Style Soft Pastel 6-Card Functional Grid */}
-        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-3">
+        {/* Compact Mobile-First 6-Card Functional Grid (Forest Green / Sage / Mint / Warm Ivory Palette) */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           <Link
             href="/nurse/profile"
-            className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#EDF4FF] p-4 transition-transform active:scale-[0.98]"
+            className="flex min-h-[136px] flex-col justify-between rounded-2xl border border-[#D4E2D7] bg-[#E4F1E7] p-4 transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-display text-sm font-bold text-[#172B4D]">
+                <p className="font-display text-sm font-bold text-[#29332D]">
                   {tr('My Profile', 'मेरी प्रोफ़ाइल')}
                 </p>
-                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#145DA0] tabular-nums">
+                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#214C38] tabular-nums">
                   {completion.percent}%
                 </p>
               </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DCEBFF] text-[#145DA0]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#214C38] shadow-xs">
                 <UserRound className="h-5 w-5" />
               </span>
             </div>
             <div className="mt-3 space-y-2">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/80">
-                <div className="h-full rounded-full bg-[#145DA0]" style={{ width: `${completion.percent}%` }} />
+                <div className="h-full rounded-full bg-[#214C38]" style={{ width: `${completion.percent}%` }} />
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#145DA0]">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#214C38]">
                 {tr('Update profile', 'अपडेट करें')} <ArrowRight className="h-3 w-3" />
               </span>
             </div>
@@ -431,177 +501,177 @@ export function NurseDashboardPage() {
 
           <Link
             href="/nurse/documents"
-            className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#EEF7EA] p-4 transition-transform active:scale-[0.98]"
+            className="flex min-h-[136px] flex-col justify-between rounded-2xl border border-[#D4E2D7] bg-[#F2F7F3] p-4 transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-display text-sm font-bold text-[#172B4D]">
+                <p className="font-display text-sm font-bold text-[#29332D]">
                   {tr('Verification', 'सत्यापन')}
                 </p>
-                <p className="mt-1 text-xs font-semibold text-[#2F6B2F]">
-                  {profile.verification_status || 'Pending'} • Police: {police?.status || 'Not Started'}
+                <p className="mt-1 text-xs font-semibold text-[#214C38]">
+                  {completion.uploadedRequiredCount}/{completion.totalRequiredDocs} Docs • Police: {police?.status || 'Not Started'}
                 </p>
               </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#D7EED0] text-[#2F6B2F]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E4F1E7] text-[#214C38]">
                 <ShieldCheck className="h-5 w-5" />
               </span>
             </div>
-            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#2F6B2F]">
+            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#214C38]">
               {tr('Docs & checks', 'दस्तावेज़ देखें')} <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
 
           <Link
             href="/nurse/duties?tab=opportunities"
-            className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#E6F7F5] p-4 transition-transform active:scale-[0.98]"
+            className="flex min-h-[136px] flex-col justify-between rounded-2xl border border-[#CFE4DC] bg-[#E7F4EF] p-4 transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-display text-sm font-bold text-[#172B4D]">
-                  {tr('Care Opportunities', 'केयर अवसर')}
+                <p className="font-display text-sm font-bold text-[#29332D]">
+                  {tr('Opportunities', 'केयर अवसर')}
                 </p>
-                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#0F766E] tabular-nums">
+                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#1E5641] tabular-nums">
                   {careOpportunitiesCount}
                 </p>
-                <p className="text-[11px] font-medium text-teal-800">
+                <p className="text-[11px] font-medium text-[#214C38]">
                   {status === 'Approved' ? tr('Eligible matches', 'उपयुक्त अवसर') : tr('Unlocks on approval', 'स्वीकृति के बाद')}
                 </p>
               </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#CCEFE9] text-[#0F766E]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#214C38] shadow-xs">
                 <BriefcaseMedical className="h-5 w-5" />
               </span>
             </div>
-            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#0F766E]">
-              {tr('Browse opportunities', 'अवसर देखें')} <ArrowRight className="h-3 w-3" />
+            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#214C38]">
+              {tr('Browse', 'अवसर देखें')} <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
 
           <Link
             href="/nurse/duties?tab=applications"
-            className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#FFF5E8] p-4 transition-transform active:scale-[0.98]"
+            className="flex min-h-[136px] flex-col justify-between rounded-2xl border border-[#EADBC8] bg-[#FCF4E8] p-4 transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-display text-sm font-bold text-[#172B4D]">
-                  {tr('My Applications', 'मेरे आवेदन')}
+                <p className="font-display text-sm font-bold text-[#29332D]">
+                  {tr('Applications', 'मेरे आवेदन')}
                 </p>
-                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#B45309] tabular-nums">
+                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#9A5210] tabular-nums">
                   {applicationsCount}
                 </p>
-                <p className="text-[11px] font-medium text-amber-800">
+                <p className="text-[11px] font-medium text-[#8B4C12]">
                   {entitlement
                     ? entitlement.monthlyLimit < 0
-                      ? 'Unlimited monthly quota'
-                      : `${entitlement.remainingThisMonth} of ${entitlement.monthlyLimit} left this month`
+                      ? 'Unlimited quota'
+                      : `${entitlement.remainingThisMonth}/${entitlement.monthlyLimit} left`
                     : `${data.pendingOffers || 0} active`}
                 </p>
               </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FDE6C4] text-[#B45309]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#9A5210] shadow-xs">
                 <FileCheck2 className="h-5 w-5" />
               </span>
             </div>
-            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#B45309]">
-              {tr('Track applications', 'स्थिति देखें')} <ArrowRight className="h-3 w-3" />
+            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#9A5210]">
+              {tr('Track status', 'स्थिति देखें')} <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
 
           <Link
             href="/nurse/assignments"
-            className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#F2EEFF] p-4 transition-transform active:scale-[0.98]"
+            className="flex min-h-[136px] flex-col justify-between rounded-2xl border border-[#214C38]/20 bg-[#214C38] p-4 text-white transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-display text-sm font-bold text-[#172B4D]">
+                <p className="font-display text-sm font-bold text-white">
                   {tr('My Duties', 'मेरी ड्यूटी')}
                 </p>
-                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#5B21B6] tabular-nums">
+                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#E4F1E7] tabular-nums">
                   {confirmedDutiesCount}
                 </p>
-                <p className="text-[11px] font-medium text-purple-800">
+                <p className="text-[11px] font-medium text-[#C5DEC9]">
                   {activeAssignmentsCount > 0
-                    ? `${activeAssignmentsCount} active • ${pendingCareTasksCount} pending task(s)`
-                    : 'Admin-confirmed duties'}
+                    ? `${activeAssignmentsCount} active • ${pendingCareTasksCount} task(s)`
+                    : 'Confirmed assignments'}
                 </p>
               </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E4DAFF] text-[#5B21B6]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-[#E4F1E7]">
                 <CalendarCheck2 className="h-5 w-5" />
               </span>
             </div>
-            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#5B21B6]">
-              {activeAssignmentsCount > 0 ? tr('Open Care Workspace', 'वर्कस्पेस खोलें') : tr('View assignments', 'असाइनमेंट देखें')}{' '}
+            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#214C38]">
+              {activeAssignmentsCount > 0 ? tr('Care Workspace', 'वर्कस्पेस खोलें') : tr('View duties', 'ड्यूटी देखें')}{' '}
               <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
 
           <Link
             href="/nurse/notifications"
-            className="flex min-h-[144px] flex-col justify-between rounded-3xl bg-[#EEF1FF] p-4 transition-transform active:scale-[0.98]"
+            className="flex min-h-[136px] flex-col justify-between rounded-2xl border border-[#DCE4DC] bg-[#F8F7F1] p-4 transition-transform active:scale-[0.98]"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="font-display text-sm font-bold text-[#172B4D]">
+                <p className="font-display text-sm font-bold text-[#29332D]">
                   {tr('Alerts', 'सूचनाएं')}
                 </p>
-                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#145DA0] tabular-nums">
+                <p className="mt-0.5 font-mono text-xl font-extrabold text-[#214C38] tabular-nums">
                   {unreadNotifications + unreadAdminMessagesCount}
                 </p>
-                <p className="text-[11px] font-medium text-[#145DA0]">
+                <p className="text-[11px] font-medium text-[#4A5A52]">
                   {unreadAdminMessagesCount > 0 ? `${unreadAdminMessagesCount} Admin message(s)` : 'Portal updates'}
                 </p>
               </div>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DCE2FF] text-[#145DA0]">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E4F1E7] text-[#214C38]">
                 <Bell className="h-5 w-5" />
               </span>
             </div>
-            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-bold text-[#145DA0]">
+            <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#214C38]">
               {tr('Open alerts', 'देखें')} <ArrowRight className="h-3 w-3" />
             </span>
           </Link>
         </div>
 
         {/* Onboarding Checklist + Quick Links */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <SurfaceCard className="p-6 lg:col-span-8">
-            <div className="flex items-center justify-between">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <SurfaceCard className="p-5 lg:col-span-8">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-[#172B4D]">Onboarding & Verification Checklist</h2>
-                <p className="mt-0.5 text-xs text-[#4A5D75]">
-                  Complete all four milestones before final submission to Admin.
+                <h2 className="text-base font-bold text-[#29332D]">Onboarding & Verification Checklist</h2>
+                <p className="mt-0.5 text-xs text-[#4A5A52]">
+                  Complete all milestones before final submission to Maruti Dreamkits Admin.
                 </p>
               </div>
               {status === 'Draft' || status === 'Incomplete' || status === 'Correction Required' ? (
                 <Link
                   href="/nurse/review-submit"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#214C38] px-3.5 text-xs font-semibold text-white hover:bg-[#193B2B]"
                 >
                   Review & Submit
                 </Link>
               ) : null}
             </div>
 
-            <div className="mt-5 divide-y divide-slate-100">
+            <div className="mt-4 divide-y divide-[#EDF2EE]">
               {steps.map((step) => {
                 const Icon = step.icon;
                 return (
                   <Link
                     key={step.label}
                     href={step.href}
-                    className="flex items-center justify-between gap-4 py-3.5 transition-colors hover:bg-slate-50/80"
+                    className="flex items-center justify-between gap-4 py-3 transition-colors hover:bg-[#F8F7F1]"
                   >
                     <div className="flex items-start gap-3">
                       <div
                         className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                          step.done ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                          step.done ? 'bg-[#E4F1E7] text-[#214C38]' : 'bg-[#F2F4F0] text-[#5A6C62]'
                         }`}
                       >
                         {step.done ? <CheckCircle2 className="h-5 w-5" /> : <Icon className="h-4 w-4" />}
                       </div>
                       <div>
-                        <p className="text-sm font-semibold text-[#172B4D]">{step.label}</p>
-                        <p className="mt-0.5 text-xs text-[#4A5D75]">{step.hint}</p>
+                        <p className="text-sm font-semibold text-[#29332D]">{step.label}</p>
+                        <p className="mt-0.5 text-xs text-[#4A5A52]">{step.hint}</p>
                       </div>
                     </div>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    <ArrowRight className="h-4 w-4 shrink-0 text-[#8EAA91]" />
                   </Link>
                 );
               })}
@@ -610,82 +680,96 @@ export function NurseDashboardPage() {
 
           <div className="space-y-4 lg:col-span-4">
             <SurfaceCard className="p-5">
-              <h3 className="text-sm font-bold text-[#172B4D]">{tr('Quick Links', 'त्वरित लिंक')}</h3>
+              <h3 className="text-sm font-bold text-[#29332D]">{tr('Quick Actions', 'त्वरित लिंक')}</h3>
               <div className="mt-3 space-y-2">
                 <Link
                   href="/nurse/verified-badge"
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                 >
                   <span className="flex items-center gap-2">
-                    <Award className="h-4 w-4 text-[#1BA39C]" /> {tr('Get Verified Badge', 'वेरिफाइड बैज पाएं')}
+                    <Award className="h-4 w-4 text-[#214C38]" /> {tr('Get Verified Badge', 'वेरिफाइड बैज पाएं')}
                   </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
                 </Link>
                 <Link
                   href="/nurse/duties?tab=opportunities"
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                 >
                   <span className="flex items-center gap-2">
-                    <BriefcaseMedical className="h-4 w-4 text-[#145DA0]" /> {tr('Care Marketplace & Applications', 'केयर मार्केटप्लेस और आवेदन')}
+                    <BriefcaseMedical className="h-4 w-4 text-[#214C38]" /> {tr('Care Opportunities', 'केयर मार्केटप्लेस')}
                   </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
                 </Link>
                 <Link
                   href="/nurse/assignments"
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                 >
                   <span className="flex items-center gap-2">
-                    <Stethoscope className="h-4 w-4 text-[#5B21B6]" /> {tr('My Duties & Care Workspace', 'मेरी ड्यूटी और केयर वर्कस्पेस')}
+                    <Stethoscope className="h-4 w-4 text-[#214C38]" /> {tr('My Duties & Workspace', 'मेरी ड्यूटी और वर्कस्पेस')}
                   </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
                 </Link>
                 <Link
                   href="/nurse/community"
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                 >
                   <span className="flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4 text-[#1BA39C]" /> {tr('Nurse Community', 'नर्स कम्युनिटी')}
+                    <MessageSquare className="h-4 w-4 text-[#214C38]" /> {tr('Nurse Community', 'नर्स कम्युनिटी')}
                   </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
+                </Link>
+                <Link
+                  href="/nurse/privacy-settings"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
+                >
+                  <span className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#214C38]" /> {tr('Privacy & Consents', 'गोपनीयता और सहमति')}
+                  </span>
+                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
                 </Link>
                 <Link
                   href="/nurse/help"
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                 >
                   <span className="flex items-center gap-2">
-                    <HelpCircle className="h-4 w-4 text-[#145DA0]" /> {tr('Support & Helpdesk', 'सहायता और हेल्पडेस्क')}
+                    <HelpCircle className="h-4 w-4 text-[#214C38]" /> {tr('Help & Support', 'सहायता और हेल्पडेस्क')}
                   </span>
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
                 </Link>
               </div>
             </SurfaceCard>
 
             <SurfaceCard className="p-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-[#172B4D]">
+                <h3 className="text-sm font-bold text-[#29332D]">
                   {tr('Recent Applications & Offers', 'हाल के आवेदन और ऑफर')}
                 </h3>
-                <Link href="/nurse/duties?tab=applications" className="text-xs font-semibold text-[#145DA0] hover:underline">
+                <Link href="/nurse/duties?tab=applications" className="text-xs font-semibold text-[#214C38] hover:underline">
                   View all
                 </Link>
               </div>
               {offers.length === 0 ? (
-                <p className="mt-3 rounded-lg border border-dashed border-slate-200 p-3.5 text-center text-xs text-slate-500">
+                <p className="mt-3 rounded-xl border border-dashed border-[#D4E2D7] p-3.5 text-center text-xs text-[#5A6C62]">
                   No applications or duty offers yet. Once your profile is Approved, browse Care Opportunities to express interest.
                 </p>
               ) : (
-                <div className="mt-3 divide-y divide-slate-100">
+                <div className="mt-3 divide-y divide-[#EDF2EE]">
                   {offers.slice(0, 3).map((app: any) => (
-                    <div key={app.id} className="py-2.5 text-xs">
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={() => setSelectedOffer(app)}
+                      className="w-full py-2.5 text-left text-xs transition-colors hover:bg-[#F8F7F1]"
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-[#1BA39C]">{app.duty_code}</span>
+                        <span className="font-mono font-bold text-[#214C38]">{app.duty_code}</span>
                         <StatusBadge status={app.status} />
                       </div>
-                      <p className="mt-1 font-semibold text-[#172B4D]">{app.title}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="mt-1 font-semibold text-[#29332D]">{app.title}</p>
+                      <p className="text-[11px] text-[#5A6C62]">
                         {app.locality}, {app.city} • Updated {new Date(app.updated_at).toLocaleDateString()}
                       </p>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -697,7 +781,7 @@ export function NurseDashboardPage() {
                   <AlertTriangle className="h-4 w-4" />
                   <h3 className="text-sm font-bold">Screening Advisory Notes</h3>
                 </div>
-                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[#4A5D75]">
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[#4A5A52]">
                   {screening.risk_flags.map((f: string, idx: number) => (
                     <li key={idx}>• {f}</li>
                   ))}
@@ -707,6 +791,202 @@ export function NurseDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Contextual Modal 1: 5 Independent Portal Statuses & Readiness Breakdown */}
+      <ModalSheet
+        open={activeModal === 'readiness'}
+        onClose={() => setActiveModal(null)}
+        title="Profile Readiness & 5 Independent Statuses"
+        subtitle="Maruti Dreamkits separates form completeness, Admin profile approval, clinical skill verification, Verified Badge, and subscription plan."
+      >
+        <div className="space-y-3 text-xs">
+          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[#29332D]">1. Profile Form Completion</strong>
+              <span className="font-mono font-bold text-[#214C38]">{completion.percent}%</span>
+            </div>
+            <p className="mt-1 text-[#4A5A52]">
+              Measures only whether your profile sections and required uploads are filled. Profile completion never confirms clinical competency.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[#29332D]">2. Profile Approval (Free)</strong>
+              <StatusBadge status={status} />
+            </div>
+            <p className="mt-1 text-[#4A5A52]">
+              Granted by Maruti Dreamkits Admin after human review of your identity, address proof, police consent, and safety check.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[#29332D]">3. Clinical Skill Assessment</strong>
+              <span className="font-semibold text-[#214C38]">{clinicalSkillSummary}</span>
+            </div>
+            <p className="mt-1 text-[#4A5A52]">
+              Self-declared skills require independent review by a Clinical Reviewer before higher-risk duties can be matched.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[#29332D]">4. Verified Badge (Optional ₹{feeAmount})</strong>
+              <StatusBadge status={badge?.badge_status || 'Not Available'} />
+            </div>
+            <p className="mt-1 text-[#4A5A52]">
+              Optional in-person original document check and practical competency demonstration. Payment never auto-grants the badge.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+            <div className="flex items-center justify-between">
+              <strong className="text-[#29332D]">5. Subscription Plan</strong>
+              <span className="font-bold text-[#214C38]">{entitlement?.planName || subscriptionStatus}</span>
+            </div>
+            <p className="mt-1 text-[#4A5A52]">
+              Controls monthly application allowance only. Subscriptions never bypass verification, police checks, or clinical eligibility.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Link
+              href="/nurse/profile"
+              onClick={() => setActiveModal(null)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
+            >
+              Open Profile Builder <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
+
+      {/* Contextual Modal 2: Documents, Skills & Police Verification Summary */}
+      <ModalSheet
+        open={activeModal === 'verification'}
+        onClose={() => setActiveModal(null)}
+        title="Verification & Clinical Skill Summary"
+        subtitle="Quick status check across your uploaded documents, police consent, and declared skills."
+      >
+        <div className="space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+              <p className="text-[#5A6C62]">Mandatory Docs</p>
+              <p className="mt-1 font-mono text-base font-bold text-[#214C38]">
+                {completion.uploadedRequiredCount}/{completion.totalRequiredDocs}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+              <p className="text-[#5A6C62]">Police Check</p>
+              <div className="mt-1">
+                <StatusBadge status={police?.status || 'Not Started'} />
+              </div>
+            </div>
+          </div>
+          <div className="rounded-xl border border-[#DCE8DF] bg-white p-3">
+            <p className="font-bold text-[#29332D]">Declared Clinical Skills ({totalSkillsCount})</p>
+            {totalSkillsCount === 0 ? (
+              <p className="mt-1 text-[#5A6C62]">No skills added yet. Add your clinical skills in Profile Step 3.</p>
+            ) : (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {nurseSkills.slice(0, 8).map((sk: any) => (
+                  <span
+                    key={sk.skill_id || sk.id}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D4E2D7] bg-[#F8F7F1] px-2 py-1 text-[11px] font-medium text-[#29332D]"
+                  >
+                    {sk.skill_id} • <strong className="text-[#214C38]">{sk.assessment_status || 'Self-Declared'}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Link
+              href="/nurse/documents"
+              onClick={() => setActiveModal(null)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#D4E2D7] bg-white px-4 text-xs font-semibold text-[#29332D]"
+            >
+              Documents
+            </Link>
+            <Link
+              href="/nurse/police-verification"
+              onClick={() => setActiveModal(null)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-semibold text-white"
+            >
+              Police Check <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
+
+      {/* Contextual Modal 3: Subscription Entitlement Rules */}
+      <ModalSheet
+        open={activeModal === 'plan'}
+        onClose={() => setActiveModal(null)}
+        title="Subscription Plan & Application Allowance"
+        subtitle={entitlement?.planName || subscriptionStatus}
+      >
+        <div className="space-y-3 text-xs text-[#4A5A52]">
+          <div className="rounded-xl border border-[#D4E2D7] bg-[#E4F1E7]/50 p-3.5">
+            <p className="font-bold text-[#214C38]">
+              {entitlement
+                ? entitlement.monthlyLimit < 0
+                  ? `${entitlement.usedThisMonth} applications submitted this month (Unlimited)`
+                  : `${entitlement.remainingThisMonth} of ${entitlement.monthlyLimit} monthly applications remaining`
+                : 'Standard marketplace allowance active'}
+            </p>
+            {entitlement?.resetsOnLabel && (
+              <p className="mt-1">Monthly counter resets automatically on {entitlement.resetsOnLabel} (IST).</p>
+            )}
+          </div>
+          <ul className="space-y-1.5 pl-4 list-disc">
+            <li>Browsing eligible masked care opportunities is always free and unlimited.</li>
+            <li>Every submitted application (including withdrawn or not-selected applications) counts toward the monthly allowance.</li>
+            <li>Submitting an application is an expression of interest managed by Admin and is not a confirmed job.</li>
+            <li>Paid plans never bypass document verification, police checks, or clinical skill approval.</li>
+          </ul>
+          <div className="flex justify-end pt-2">
+            <Link
+              href="/nurse/duties?tab=opportunities"
+              onClick={() => setActiveModal(null)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-semibold text-white"
+            >
+              Browse Care Opportunities <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
+
+      {/* Contextual Modal 4: Quick Application / Offer Summary */}
+      <ModalSheet
+        open={Boolean(selectedOffer)}
+        onClose={() => setSelectedOffer(null)}
+        title={selectedOffer ? `${selectedOffer.duty_code} — ${selectedOffer.title}` : ''}
+        subtitle={selectedOffer ? `${selectedOffer.locality}, ${selectedOffer.city}` : ''}
+      >
+        {selectedOffer && (
+          <div className="space-y-3 text-xs text-[#4A5A52]">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={selectedOffer.status} />
+              {selectedOffer.offer_status && <StatusBadge status={selectedOffer.offer_status} />}
+            </div>
+            <p>
+              <strong>Last Updated:</strong> {new Date(selectedOffer.updated_at).toLocaleString()}
+            </p>
+            {selectedOffer.admin_note && (
+              <div className="rounded-xl border border-[#D4E2D7] bg-[#F8F7F1] p-3">
+                <strong className="text-[#29332D]">Coordinator Note:</strong> {selectedOffer.admin_note}
+              </div>
+            )}
+            <div className="flex justify-end pt-2">
+              <Link
+                href="/nurse/duties?tab=applications"
+                onClick={() => setSelectedOffer(null)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-semibold text-white"
+              >
+                Open in My Applications <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        )}
+      </ModalSheet>
     </WorkspaceShell>
   );
 }
+

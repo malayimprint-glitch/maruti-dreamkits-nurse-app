@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Camera,
   Check,
+  Eye,
   Loader2,
   Lock,
   Plus,
@@ -13,7 +14,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { ServiceAreaMap, type SelectedLocation } from '@/components/maps/ServiceAreaMap';
 import { apiRequest, fetchAuthorizedBlobUrl } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
@@ -102,6 +103,12 @@ export function NurseProfilePage() {
   });
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [overviewMeta, setOverviewMeta] = useState<{
+    completion?: any;
+    badgeStatus?: string;
+    policeStatus?: string;
+  }>({});
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -136,6 +143,11 @@ export function NurseProfilePage() {
         conduct_declaration: Boolean(res.profile.conduct_declaration),
       });
       setReferences(res.references || []);
+      setOverviewMeta({
+        completion: res.completion,
+        badgeStatus: res.badge?.badge_status || 'Not Available',
+        policeStatus: res.police?.status || 'Not Started',
+      });
 
       if (res.profile.photo_file_name && user) {
         try {
@@ -328,15 +340,25 @@ export function NurseProfilePage() {
           title="Nurse Profile Builder"
           subtitle="Complete all 5 sections accurately. Save draft anytime — your progress is stored securely in the database."
           action={
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Draft
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-[#D4E2D7] bg-white px-3.5 text-sm font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
+              >
+                <Eye className="h-4 w-4" />
+                Preview Profile
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#214C38] px-4 text-sm font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Draft
+              </button>
+            </div>
           }
         />
 
@@ -367,10 +389,10 @@ export function NurseProfilePage() {
               key={s.id}
               type="button"
               onClick={() => setStep(s.id)}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
                 step === s.id
-                  ? 'border-[#145DA0] bg-[#E8F4FB] text-[#145DA0]'
-                  : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  ? 'border-[#214C38] bg-[#E4F1E7] text-[#214C38]'
+                  : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
               }`}
             >
               <span className="font-mono font-bold">0{s.id}</span>
@@ -1169,23 +1191,23 @@ export function NurseProfilePage() {
           )}
 
           {/* Bottom Wizard Footer */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-5">
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#E4EAE5] pt-5">
             <button
               type="button"
               disabled={step === 1}
               onClick={() => setStep((s) => Math.max(1, s - 1))}
-              className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="h-10 rounded-lg border border-[#D4E2D7] bg-white px-4 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1] disabled:opacity-40"
             >
               Previous Step
             </button>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {step < 5 ? (
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSave(step + 1)}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D]"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#214C38] px-5 text-sm font-semibold text-white hover:bg-[#193B2B]"
                 >
                   Save & Continue <ArrowRight className="h-4 w-4" />
                 </button>
@@ -1195,13 +1217,13 @@ export function NurseProfilePage() {
                     type="button"
                     disabled={saving}
                     onClick={() => void handleSave()}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#214C38] px-5 text-sm font-semibold text-white hover:bg-[#193B2B]"
                   >
                     <Check className="h-4 w-4" /> Save Complete Profile
                   </button>
                   <Link
                     href="/nurse/documents"
-                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D]"
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#214C38] bg-[#E4F1E7] px-5 text-sm font-semibold text-[#214C38] hover:bg-[#D5E9D9]"
                   >
                     Next: Upload Documents <ArrowRight className="h-4 w-4" />
                   </Link>
@@ -1211,6 +1233,139 @@ export function NurseProfilePage() {
           </div>
         </SurfaceCard>
       </div>
+
+      {/* Professional Profile Preview & Readiness Indicator ModalSheet */}
+      <ModalSheet
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Professional Nurse Profile Preview"
+        subtitle="How Maruti Dreamkits Admin & Care Coordinators review your profile readiness."
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex items-center gap-3.5 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3.5">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#D4E2D7] bg-white">
+              {photoPreviewUrl ? (
+                <img src={photoPreviewUrl} alt="Nurse preview" className="h-full w-full object-cover" />
+              ) : (
+                <UserRound className="h-7 w-7 text-[#8EAA91]" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-base font-bold text-[#29332D]">{form.full_name || user?.full_name || 'Nurse'}</h4>
+                <StatusBadge status={form.application_status || 'Draft'} />
+              </div>
+              <p className="mt-0.5 font-semibold text-[#214C38]">
+                {form.qualification || 'Qualification not selected'} • {form.experience_years ?? 0} yr(s) experience
+              </p>
+              <p className="mt-0.5 text-[#5A6C62]">
+                {[form.locality, form.city, form.state].filter(Boolean).join(', ') || 'Location not set'} • Travel radius:{' '}
+                {form.travel_radius_km || 10} km
+              </p>
+            </div>
+          </div>
+
+          {/* Profile Readiness Indicator */}
+          <div className="rounded-xl border border-[#DCE8DF] bg-white p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-[#29332D]">Profile Readiness Indicator</strong>
+              <span className="font-mono font-bold text-[#214C38]">
+                {overviewMeta.completion?.percent ?? 0}% Filled
+              </span>
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {[
+                { label: 'Personal & Address', ok: Boolean(form.full_name && form.dob && form.current_address && form.city) },
+                { label: 'Qualification', ok: Boolean(form.qualification) },
+                { label: 'Skills Declared', ok: (form.skills || []).length > 0 },
+                { label: 'Work Preferences', ok: (form.shift_preferences || []).length > 0 },
+                { label: 'References & Conduct', ok: references.length > 0 && form.health_declaration && form.conduct_declaration },
+                { label: 'Police Check', ok: overviewMeta.policeStatus !== 'Not Started' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                    item.ok
+                      ? 'border-[#C5DEC9] bg-[#E4F1E7] text-[#214C38]'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  {item.ok ? '✓ ' : '! '}
+                  {item.label}
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-[#5A6C62]">
+              Note: Profile completeness reflects form data only. Clinical skill verification and Admin approval are evaluated separately.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3.5">
+            <div>
+              <p className="text-[#5A6C62]">Preferred Duty Modes</p>
+              <p className="mt-0.5 font-semibold text-[#29332D]">
+                {form.care_engagement_mode || 'Both'} • {form.availability_type || 'Full-time'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#5A6C62]">Verified Badge</p>
+              <div className="mt-0.5">
+                <StatusBadge status={overviewMeta.badgeStatus || 'Not Available'} />
+              </div>
+            </div>
+            <div className="col-span-2">
+              <p className="text-[#5A6C62]">Languages Spoken</p>
+              <p className="mt-0.5 font-semibold text-[#29332D]">
+                {(form.languages || []).length > 0 ? form.languages.join(', ') : 'Not specified'}
+              </p>
+            </div>
+            <div className="col-span-2">
+              <p className="text-[#5A6C62]">Preferred Shifts</p>
+              <p className="mt-0.5 font-semibold text-[#29332D]">
+                {(form.shift_preferences || []).length > 0 ? form.shift_preferences.join(', ') : 'Not specified'}
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 font-bold text-[#29332D]">Selected Clinical Skills ({(form.skills || []).length})</p>
+            {(form.skills || []).length === 0 ? (
+              <p className="text-[#5A6C62]">No skills selected yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {(form.skills || []).map((sk: any) => {
+                  const label = meta?.skills.find((m) => m.id === sk.id)?.label || sk.id;
+                  return (
+                    <span
+                      key={sk.id}
+                      className="rounded-md border border-[#D4E2D7] bg-white px-2 py-1 text-[11px] font-medium text-[#29332D]"
+                    >
+                      {label} ({sk.level}) • <span className="text-[#214C38]">{sk.assessment_status || 'Self-Declared'}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(false)}
+              className="h-10 rounded-xl border border-[#D4E2D7] bg-white px-4 text-xs font-semibold text-[#29332D]"
+            >
+              Close Preview
+            </button>
+            <Link
+              href="/nurse/review-submit"
+              onClick={() => setPreviewOpen(false)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-semibold text-white"
+            >
+              Go to Review & Submit <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
     </WorkspaceShell>
   );
 }

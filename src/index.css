@@ -21,26 +21,27 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
 
-  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
-  --background: #f6f8fa;
-  --foreground: #172b4d;
+  --background: #fbf9f5;
+  --foreground: #232b26;
   --card: #ffffff;
-  --card-foreground: #172b4d;
-  --border: #e2e8f0;
-  --input: #cbd5e1;
-  --ring: #145da0;
-  --primary: #145da0;
+  --card-foreground: #232b26;
+  --border: #e4ded3;
+  --input: #c6bfb3;
+  --ring: #214c38;
+  --primary: #214c38;
   --primary-foreground: #ffffff;
-  --secondary: #e8f4fb;
-  --secondary-foreground: #145da0;
-  --muted: #eef2f6;
-  --muted-foreground: #4a5d75;
-  --accent: #1ba39c;
+  --secondary: #e4f1e7;
+  --secondary-foreground: #214c38;
+  --muted: #f3ede4;
+  --muted-foreground: #4c5a52;
+  --accent: #c96b4b;
   --accent-foreground: #ffffff;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
@@ -53,11 +54,14 @@
 
   html {
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1,
@@ -69,8 +73,17 @@
   }
 }
 
+.font-editorial {
+  font-family: var(--font-editorial);
+  letter-spacing: -0.025em;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .no-scrollbar::-webkit-scrollbar {

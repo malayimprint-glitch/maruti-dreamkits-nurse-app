@@ -170,8 +170,8 @@ export function NurseAssignmentsPage() {
               onClick={() => setStatusFilter(tab)}
               className={`h-8 rounded-lg border px-3 text-xs font-semibold transition-colors ${
                 statusFilter === tab
-                  ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                  : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  ? 'border-[#214C38] bg-[#214C38] text-white'
+                  : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
               }`}
             >
               {tab}
@@ -200,7 +200,7 @@ export function NurseAssignmentsPage() {
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Link
                   href="/nurse/duties?tab=opportunities"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
                 >
                   Browse Care Opportunities
                 </Link>
@@ -1172,6 +1172,11 @@ export function AssignmentCareWorkspacePage() {
                     </label>
                     <input
                       type="text"
+                      inputMode={
+                        vitalForm.vital_type === 'blood_pressure' || vitalForm.vital_type === 'other_vital'
+                          ? 'text'
+                          : 'decimal'
+                      }
                       required
                       value={vitalForm.recorded_value}
                       onChange={(e) => setVitalForm({ ...vitalForm, recorded_value: e.target.value })}
@@ -1217,7 +1222,7 @@ export function AssignmentCareWorkspacePage() {
                     <button
                       type="submit"
                       disabled={vitalBusy}
-                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
                     >
                       {vitalBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       Save Vital Entry

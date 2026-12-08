@@ -3,12 +3,14 @@ import { Link, useLocation } from 'wouter';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   Camera,
   CheckCircle2,
   Eye,
   FileText,
   History,
   Loader2,
+  Lock,
   Send,
   ShieldCheck,
   Sparkles,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
 import {
+  ConfirmModal,
   InlineNotice,
   PrivateFilePreviewModal,
   SectionHeader,
@@ -33,6 +36,12 @@ export function NurseDocumentsPage() {
   const [ocrRunningId, setOcrRunningId] = useState<number | null>(null);
   const [expiryInputs, setExpiryInputs] = useState<Record<string, string>>({});
   const [previewDoc, setPreviewDoc] = useState<any>(null);
+  const [pendingReplace, setPendingReplace] = useState<{
+    docType: string;
+    docLabel: string;
+    file: File;
+    existingName: string;
+  } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   const loadDocs = useCallback(async () => {
@@ -74,6 +83,14 @@ export function NurseDocumentsPage() {
     }
   };
 
+  const requestUpload = (docType: string, docLabel: string, file: File, uploaded: any) => {
+    if (uploaded) {
+      setPendingReplace({ docType, docLabel, file, existingName: uploaded.original_name });
+      return;
+    }
+    void handleUpload(docType, file);
+  };
+
   const handleRunOcr = async (docId: number) => {
     setOcrRunningId(docId);
     setNotice(null);
@@ -92,25 +109,29 @@ export function NurseDocumentsPage() {
 
   return (
     <WorkspaceShell>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <SectionHeader
-          title="Documents & AI OCR Pre-Check"
-          subtitle="Upload clear PDF, JPG, or PNG scans (max 5 MB). Run AI Pre-Check to verify legibility and catch name/registration mismatches before Admin review."
+          title="Documents & Verification"
+          subtitle="Upload clear PDF, JPG, or PNG scans (max 5 MB). Run AI Pre-Check to verify legibility before Maruti Dreamkits Admin review."
           action={
             <Link
               href="/nurse/police-verification"
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-sm font-semibold text-white hover:bg-[#193B2B]"
             >
-              Next: Police Verification <ArrowRight className="h-4 w-4" />
+              Next: Police Check <ArrowRight className="h-4 w-4" />
             </Link>
           }
         />
 
+        <InlineNotice tone="info" title="Private Document Handling & Confidentiality">
+          Uploaded identity, address, and nursing certificates are stored in private server storage, never cached offline by the app, and accessed only by you and authorised Maruti Dreamkits verification staff. Already-verified documents are locked to protect verification integrity unless expired or flagged for correction.
+        </InlineNotice>
+
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 
         {loading ? (
-          <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading documents...
+          <div className="flex h-48 items-center justify-center gap-2 text-sm text-[#5A6C62]">
+            <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" /> Loading documents...
           </div>
         ) : (
           <div className="space-y-4">
@@ -121,28 +142,31 @@ export function NurseDocumentsPage() {
                 uploaded?.expiry_date &&
                 (new Date(uploaded.expiry_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24) <= 60;
 
+              const isLockedVerified =
+                uploaded?.status === 'Verified' && !isExpiringSoon;
+
               return (
                 <SurfaceCard key={dt.key} className="p-5">
                   <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <FileText className="h-4 w-4 text-[#145DA0]" />
-                        <h2 className="text-base font-bold text-[#172B4D]">{dt.label}</h2>
+                        <FileText className="h-4 w-4 text-[#214C38]" />
+                        <h2 className="text-base font-bold text-[#29332D]">{dt.label}</h2>
                         <span
                           className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                             dt.required
-                              ? 'border-blue-200 bg-blue-50 text-[#145DA0]'
-                              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              ? 'border-[#C5DEC9] bg-[#E4F1E7] text-[#214C38]'
+                              : 'border-[#DCE4DC] bg-[#F8F7F1] text-[#4A5A52]'
                           }`}
                         >
-                          {dt.required ? 'Mandatory' : 'Not mandatory • Good to have'}
+                          {dt.required ? 'Mandatory' : 'Optional • Good to have'}
                         </span>
-                        {uploaded && <StatusBadge status={uploaded.status} />}
+                        <StatusBadge status={uploaded ? uploaded.status : 'Not Uploaded'} />
                       </div>
-                      <p className="text-xs text-[#4A5D75]">{dt.subtitle}</p>
+                      <p className="text-xs text-[#4A5A52]">{dt.subtitle}</p>
 
                       {uploaded && (
-                        <p className="font-mono text-xs text-slate-500">
+                        <p className="font-mono text-xs text-[#5A6C62]">
                           Ref: {uploaded.file_reference || `DOC-${uploaded.id}`} • {uploaded.original_name} • {(uploaded.file_size / 1024).toFixed(0)} KB
                           {uploaded.uploaded_at ? ` • Uploaded ${String(uploaded.uploaded_at).slice(0, 10)}` : ''}
                           {uploaded.expiry_date ? ` • Valid until ${uploaded.expiry_date}` : ''}
@@ -164,53 +188,63 @@ export function NurseDocumentsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {dt.hasExpiry && (
+                      {dt.hasExpiry && !isLockedVerified && (
                         <div className="flex items-center gap-1.5">
-                          <label className="text-xs font-semibold text-slate-500">Expiry:</label>
+                          <label className="text-xs font-semibold text-[#5A6C62]">Expiry:</label>
                           <input
                             type="date"
                             value={expiryInputs[dt.key] || ''}
                             onChange={(e) => setExpiryInputs((prev) => ({ ...prev, [dt.key]: e.target.value }))}
-                            className="h-9 rounded-lg border border-slate-300 px-2 text-xs"
+                            className="h-9 rounded-lg border border-[#D4E2D7] px-2 text-xs"
                           />
                         </div>
                       )}
 
-                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#145DA0] px-3.5 text-xs font-semibold text-white hover:bg-[#0F487D]">
-                        {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                        {uploaded ? 'Replace File' : 'Upload File'}
-                        <input
-                          type="file"
-                          accept=".pdf,image/jpeg,image/png"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void handleUpload(dt.key, f);
-                          }}
-                        />
-                      </label>
+                      {isLockedVerified ? (
+                        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#C5DEC9] bg-[#E4F1E7] px-3 text-xs font-semibold text-[#214C38]">
+                          <Lock className="h-3.5 w-3.5" /> Verified & Locked
+                        </span>
+                      ) : (
+                        <>
+                          <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#214C38] px-3.5 text-xs font-semibold text-white hover:bg-[#193B2B]">
+                            {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                            {uploaded ? 'Replace File' : 'Upload File'}
+                            <input
+                              type="file"
+                              accept=".pdf,image/jpeg,image/png"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                if (f) requestUpload(dt.key, dt.label, f, uploaded);
+                              }}
+                            />
+                          </label>
 
-                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50">
-                        <Camera className="h-3.5 w-3.5 text-[#1BA39C]" />
-                        Camera
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png"
-                          capture="environment"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void handleUpload(dt.key, f);
-                          }}
-                        />
-                      </label>
+                          <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#D4E2D7] bg-white px-3 text-xs font-semibold text-[#29332D] hover:bg-[#F8F7F1]">
+                            <Camera className="h-3.5 w-3.5 text-[#214C38]" />
+                            Camera
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png"
+                              capture="environment"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                if (f) requestUpload(dt.key, dt.label, f, uploaded);
+                              }}
+                            />
+                          </label>
+                        </>
+                      )}
 
                       {uploaded && (
                         <>
                           <button
                             type="button"
                             onClick={() => setPreviewDoc(uploaded)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D4E2D7] bg-white px-3 text-xs font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                           >
                             <Eye className="h-3.5 w-3.5" /> Preview
                           </button>
@@ -218,7 +252,7 @@ export function NurseDocumentsPage() {
                             type="button"
                             disabled={ocrRunningId === uploaded.id}
                             onClick={() => void handleRunOcr(uploaded.id)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#1BA39C] bg-[#E8F7F6] px-3 text-xs font-semibold text-[#116E69] hover:bg-[#d8f1ef] disabled:opacity-60"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#214C38]/30 bg-[#E4F1E7] px-3 text-xs font-semibold text-[#214C38] hover:bg-[#D5E9D9] disabled:opacity-60"
                           >
                             {ocrRunningId === uploaded.id ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -298,11 +332,52 @@ export function NurseDocumentsPage() {
                 </SurfaceCard>
               );
             })}
+
+            {/* Optional Verified Badge Separation Callout */}
+            <SurfaceCard className="border-[#C5DEC9] bg-[#E4F1E7]/50 p-4">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                <div className="flex items-start gap-3">
+                  <Award className="mt-0.5 h-5 w-5 shrink-0 text-[#214C38]" />
+                  <div>
+                    <p className="text-sm font-bold text-[#29332D]">Optional ₹500 Verified Badge Assessment</p>
+                    <p className="mt-0.5 text-xs text-[#4A5A52]">
+                      Document review and basic profile approval are completely free. Once approved, you may optionally apply for the in-person Verified Badge practical assessment.
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  href="/nurse/verified-badge"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#214C38] bg-white px-3.5 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
+                >
+                  Learn About Badge <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </SurfaceCard>
           </div>
         )}
       </div>
 
       <PrivateFilePreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
+
+      <ConfirmModal
+        open={Boolean(pendingReplace)}
+        title={`Replace ${pendingReplace?.docLabel || 'Document'}?`}
+        description={
+          pendingReplace
+            ? `You are about to replace "${pendingReplace.existingName}" with "${pendingReplace.file.name}". The prior upload will be archived in re-upload history and this document will return to Uploaded status for Admin review.`
+            : ''
+        }
+        confirmLabel="Yes, Replace File"
+        tone="primary"
+        onClose={() => setPendingReplace(null)}
+        onConfirm={() => {
+          if (pendingReplace) {
+            const { docType, file } = pendingReplace;
+            setPendingReplace(null);
+            void handleUpload(docType, file);
+          }
+        }}
+      />
     </WorkspaceShell>
   );
 }
@@ -524,14 +599,14 @@ export function NursePolicePage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#214C38] px-5 text-sm font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
                   Save & Submit Police Consent
                 </button>
                 <Link
                   href="/nurse/screening"
-                  className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                  className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-[#D4E2D7] bg-white px-4 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                 >
                   Next: Clinical Screening <ArrowRight className="h-4 w-4" />
                 </Link>
@@ -745,7 +820,7 @@ export function NurseScreeningPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-6 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#214C38] px-6 text-sm font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 {result?.completed_at ? 'Re-Submit Screening for Gemini Evaluation' : 'Submit Screening for Gemini Evaluation'}
@@ -918,7 +993,7 @@ export function NurseReviewSubmitPage() {
               <button
                 type="submit"
                 disabled={submitting || !completion.readyToSubmit || profile.application_status === 'Approved'}
-                className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-6 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-50"
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#214C38] px-6 text-sm font-semibold text-white hover:bg-[#193B2B] disabled:opacity-50"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 {profile.application_status === 'Correction Required'

@@ -168,17 +168,17 @@ export function HomecareServicesPage() {
   return (
     <PublicShell>
       {/* 1. HERO SECTION */}
-      <section className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+      <section className="border-b border-[#E8E2D7] bg-[#FBF9F5]">
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <p className="text-xs font-bold tracking-[0.12em] text-[#1BA39C] uppercase">
+              <p className="text-sm font-semibold text-[#C96B4B]">
                 {tr('Homecare Services · For Families & Patients', 'होमकेयर सेवाएं · परिवारों और मरीजों के लिए')}
               </p>
-              <h1 className="mt-3 font-display text-3xl font-extrabold leading-[1.12] tracking-tight text-[#172B4D] sm:text-4xl lg:text-[48px] [text-wrap:balance]">
-                {tr('Professional Homecare. Right Where You Need It.', 'भरोसेमंद होमकेयर, सीधे आपके घर पर।')}
+              <h1 className="mt-3 font-editorial text-3xl font-semibold leading-[1.12] text-[#232B26] sm:text-4xl lg:text-[48px] [text-wrap:balance]">
+                {tr('Trusted home nursing, right where your family feels safest.', 'भरोसेमंद होमकेयर, सीधे आपके घर पर।')}
               </h1>
-              <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#4A5D75]">
+              <p className="mt-4 max-w-2xl text-[16px] leading-[1.65] text-[#4C5A52]">
                 {tr(
                   'Share your family’s care needs confidentially with Maruti Dreamkits. Our Admin coordination team reviews your requirements, checks professional eligibility, and arranges a guided introduction before any home care booking begins.',
                   'अपनी होमकेयर ज़रूरतें गोपनीय रूप से साझा करें। हमारी टीम उपयुक्त और सत्यापित नर्स का चयन कर इंटरव्यू के बाद बुकिंग तय करती है।'
@@ -189,7 +189,7 @@ export function HomecareServicesPage() {
                 <button
                   type="button"
                   onClick={() => document.getElementById('care-enquiry')?.scrollIntoView({ behavior: 'smooth' })}
-                  className="inline-flex h-12 items-center gap-2 rounded-xl bg-[#145DA0] px-6 text-sm font-bold text-white transition-colors hover:bg-[#0F487D]"
+                  className="inline-flex h-12 items-center gap-2 rounded-full bg-[#214C38] px-6 text-sm font-bold text-white transition-colors hover:bg-[#193A2B] cursor-pointer"
                 >
                   {tr('Submit Care Enquiry', 'देखभाल अनुरोध भेजें')}
                   <ArrowRight className="h-4 w-4" />
@@ -198,19 +198,19 @@ export function HomecareServicesPage() {
                   href="https://marutidreamkits.com/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-12 items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-slate-50"
+                  className="inline-flex h-12 items-center gap-2 rounded-full border border-[#D8D0C3] bg-white px-5 text-sm font-semibold text-[#232B26] transition-colors hover:bg-[#F4EFE6]"
                 >
                   {tr('Visit marutidreamkits.com', 'marutidreamkits.com पर जाएं')}
-                  <ExternalLink className="h-4 w-4 text-[#145DA0]" />
+                  <ExternalLink className="h-4 w-4 text-[#214C38]" />
                 </a>
               </div>
             </div>
 
             <div className="lg:col-span-5">
-              <div className="overflow-hidden rounded-3xl border border-slate-200 bg-slate-100 shadow-sm">
+              <div className="overflow-hidden rounded-[28px] border border-[#E6E0D6] bg-[#F3EDE4]">
                 <img
-                  src="/src/assets/images/natural_family_care_1795998703388.jpg"
-                  alt="Indian home-care nurse speaking warmly with a family at home"
+                  src="/src/assets/images/hertility_editorial_care_hands_1796769207195.jpg"
+                  alt="Indian home-care nurse checking blood pressure warmly with a senior woman"
                   referrerPolicy="no-referrer"
                   className="aspect-[4/3] w-full object-cover"
                 />
@@ -224,16 +224,16 @@ export function HomecareServicesPage() {
       <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div className="max-w-2xl">
-            <p className="text-xs font-bold tracking-[0.12em] text-[#145DA0] uppercase">Care Categories</p>
-            <h2 className="mt-2 font-display text-2xl font-extrabold tracking-tight text-[#172B4D] sm:text-3xl">
-              Homecare Support Tailored to Your Requirement
+            <p className="text-sm font-semibold text-[#C96B4B]">Care Categories</p>
+            <h2 className="mt-1.5 font-editorial text-2xl font-semibold text-[#232B26] sm:text-3xl">
+              Homecare support tailored to your family’s needs
             </h2>
-            <p className="mt-2 text-sm text-[#4A5D75]">
-              Select any care category below to pre-fill your confidential enquiry form.
+            <p className="mt-2 text-[15px] text-[#4C5A52]">
+              Tap any care category below to pre-fill your confidential enquiry form.
             </p>
           </div>
-          <Link href="/how-it-works" className="text-sm font-bold text-[#145DA0] hover:underline">
-            How we vet professionals →
+          <Link href="/how-it-works" className="text-sm font-bold text-[#214C38] underline-offset-4 hover:underline">
+            How we verify nurses →
           </Link>
         </div>
 
@@ -246,20 +246,20 @@ export function HomecareServicesPage() {
                 key={cat.name}
                 type="button"
                 onClick={() => selectCategoryAndScroll(cat.name)}
-                className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 ${
+                className={`flex flex-col justify-between rounded-[22px] border p-4 text-left transition-all hover:-translate-y-0.5 cursor-pointer ${
                   selected
-                    ? 'border-[#145DA0] bg-[#F0F7FC] ring-1 ring-[#145DA0]/30'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
+                    ? 'border-[#214C38] bg-[#E4F1E7]/70'
+                    : 'border-[#E6E0D6] bg-white hover:border-[#C6BFB3]'
                 }`}
               >
                 <div>
-                  <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${cat.tint}`}>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F4EFE6] text-[#214C38]">
                     <Icon className="h-5 w-5" />
                   </span>
-                  <h3 className="mt-3.5 font-display text-sm font-bold text-[#172B4D]">{cat.name}</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#4A5D75]">{cat.desc}</p>
+                  <h3 className="mt-3.5 text-[15px] font-bold text-[#232B26]">{cat.name}</h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#4C5A52]">{cat.desc}</p>
                 </div>
-                <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#145DA0]">
+                <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#214C38]">
                   Enquire
                   <ArrowRight className="h-3.5 w-3.5" />
                 </span>
@@ -285,15 +285,15 @@ export function HomecareServicesPage() {
 
       {/* 3. FAMILY & PATIENT ENQUIRY FORM */}
       <section id="care-enquiry" className="mx-auto max-w-4xl px-4 pb-16 sm:px-6 lg:px-8">
-        <SurfaceCard className="p-6 sm:p-8">
+        <SurfaceCard className="rounded-[28px] border-[#E6E0D6] p-6 sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-[0.1em] text-[#1BA39C] uppercase">
-                <Lock className="h-3.5 w-3.5" />
+              <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#C96B4B]">
+                <Lock className="h-4 w-4" />
                 Confidential Care Enquiry
               </p>
-              <h2 className="mt-2 font-display text-2xl font-extrabold text-[#172B4D]">
-                Tell Us About Your Homecare Requirement
+              <h2 className="mt-2 font-editorial text-2xl font-semibold text-[#232B26]">
+                Tell us about your homecare requirement
               </h2>
               <p className="mt-1.5 text-sm text-[#4A5D75]">
                 Our Admin care desk will review your needs and contact you to discuss suitable options and interview
@@ -472,14 +472,14 @@ export function HomecareServicesPage() {
                 </div>
               </div>
 
-              <div className="flex flex-col items-start justify-between gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center">
-                <p className="text-xs text-slate-500">
+              <div className="flex flex-col items-start justify-between gap-3 border-t border-[#EFEAE0] pt-4 sm:flex-row sm:items-center">
+                <p className="text-xs text-[#5A665F]">
                   Confidential — accessible only to authorised Maruti Dreamkits Admin coordinators.
                 </p>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#145DA0] px-7 text-sm font-bold text-white transition-colors hover:bg-[#0F487D] disabled:opacity-60"
+                  className="inline-flex h-12 items-center gap-2 rounded-full bg-[#214C38] px-7 text-sm font-bold text-white transition-colors hover:bg-[#193A2B] disabled:opacity-60 cursor-pointer"
                 >
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {submitting ? 'Submitting...' : 'Submit Care Enquiry'}

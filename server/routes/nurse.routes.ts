@@ -8,6 +8,7 @@ import {
   getCareOpportunityDetail,
   getNurseOverview,
   getProfilePhoto,
+  issueDocumentDownloadToken,
   listCareOpportunities,
   listMyDocuments,
   listMyDuties,
@@ -27,7 +28,7 @@ import {
   uploadProfilePhoto,
   withdrawOpportunityApplication,
 } from '../controllers/nurse.controller';
-import { requireAuth, requireNurse } from '../middleware/auth.middleware';
+import { optionalAuth, requireAuth, requireNurse } from '../middleware/auth.middleware';
 import { documentUpload, photoUpload } from '../services/upload.service';
 
 export const nurseRouter = Router();
@@ -51,7 +52,8 @@ nurseRouter.delete('/nurse/references/:id', requireNurse, deleteReference);
 nurseRouter.get('/documents', requireNurse, listMyDocuments);
 nurseRouter.post('/documents', requireNurse, documentUpload.single('file'), uploadDocument);
 nurseRouter.post('/documents/upload', requireNurse, documentUpload.single('file'), uploadDocument);
-nurseRouter.get('/documents/:docId/file', requireAuth, downloadDocumentFile);
+nurseRouter.post('/documents/:docId/download-token', requireAuth, issueDocumentDownloadToken);
+nurseRouter.get('/documents/:docId/file', optionalAuth, downloadDocumentFile);
 nurseRouter.post('/documents/:docId/ocr', requireAuth, runDocumentOcr);
 
 nurseRouter.post('/police', requireNurse, submitPoliceConsent);

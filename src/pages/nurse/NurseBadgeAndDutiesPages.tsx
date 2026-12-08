@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearch } from 'wouter';
 import {
   Award,
   BriefcaseMedical,
@@ -15,8 +15,8 @@ import {
   ShieldCheck,
   Upload,
 } from 'lucide-react';
-import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { PORTAL_LOGO_SRC, WorkspaceShell } from '@/components/layout/PortalShell';
+import { ConfirmModal, InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
@@ -199,7 +199,14 @@ export function NurseVerifiedBadgePage() {
                       </p>
                     </div>
                   </div>
-                  <StatusBadge status="Verified" />
+                  <div className="flex flex-col items-end gap-2">
+                    <img
+                      src={PORTAL_LOGO_SRC}
+                      alt="Maruti Dreamkits — MD Nurse"
+                      className="h-8 w-auto object-contain"
+                    />
+                    <StatusBadge status="Verified" />
+                  </div>
                 </div>
 
                 {badge.approved_services?.length > 0 && (
@@ -386,7 +393,7 @@ export function NurseVerifiedBadgePage() {
                       <button
                         type="submit"
                         disabled={busy || !policyAgreed || transactionRef.trim().length < 3}
-                        className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-50"
+                        className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#214C38] px-5 text-sm font-semibold text-white hover:bg-[#193B2B] disabled:opacity-50"
                       >
                         {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                         Submit ₹{feeAmount} Payment Evidence
@@ -465,7 +472,7 @@ export function NurseVerifiedBadgePage() {
                         <button
                           type="submit"
                           disabled={busy}
-                          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-sm font-semibold text-white hover:bg-[#0F487D] disabled:opacity-50"
+                          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#214C38] px-5 text-sm font-semibold text-white hover:bg-[#193B2B] disabled:opacity-50"
                         >
                           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                           {badge.slot_date ? 'Reschedule Assessment Slot' : 'Confirm Assessment Slot'}
@@ -512,13 +519,26 @@ export function NurseVerifiedBadgePage() {
 
 export function NurseDutiesPage() {
   const { meta } = useAuth();
-  const initialTab = (() => {
-    const q = new URLSearchParams(window.location.search).get('tab');
+  const searchString = useSearch();
+  const resolveTabFromQuery = (qs: string): 'opportunities' | 'applications' | 'confirmed' => {
+    const q = new URLSearchParams(qs).get('tab');
     if (q === 'applications' || q === 'confirmed' || q === 'opportunities') return q;
     return 'opportunities';
-  })() as 'opportunities' | 'applications' | 'confirmed';
+  };
 
-  const [mainTab, setMainTab] = useState<'opportunities' | 'applications' | 'confirmed'>(initialTab);
+  const [mainTab, setMainTab] = useState<'opportunities' | 'applications' | 'confirmed'>(() =>
+    resolveTabFromQuery(searchString || (typeof window !== 'undefined' ? window.location.search : ''))
+  );
+
+  useEffect(() => {
+    const q = new URLSearchParams(searchString).get('tab');
+    if (q === 'applications' || q === 'confirmed' || q === 'opportunities') {
+      setMainTab(q);
+    } else if (!searchString) {
+      setMainTab('opportunities');
+    }
+  }, [searchString]);
+
   const [opportunities, setOpportunities] = useState<any[]>([]);
   const [eligibleForMarketplace, setEligibleForMarketplace] = useState(true);
   const [eligibilityMessage, setEligibilityMessage] = useState('');
@@ -534,9 +554,13 @@ export function NurseDutiesPage() {
   const [applyNote, setApplyNote] = useState('');
   const [applyBusy, setApplyBusy] = useState(false);
 
-  // Respond / withdraw state
+  // Respond / withdraw confirmation modal state
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    type: 'withdraw' | 'accept' | 'decline';
+    app: any;
+  } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'info' | 'warning'; text: string } | null>(null);
 
   const skillLabelMap = new Map<string, string>((meta?.skills || []).map((s) => [s.id, s.label]));
@@ -688,21 +712,21 @@ export function NurseDutiesPage() {
 
         {/* Monthly Entitlement & Marketplace Governance Banner */}
         {entitlement && (
-          <SurfaceCard className="border-[#C5DFEE] bg-[#F0F7FC]/70 p-4">
+          <SurfaceCard className="border-[#C5DEC9] bg-[#E4F1E7]/55 p-4">
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center rounded-md border border-[#145DA0]/25 bg-white px-2.5 py-0.5 text-xs font-bold text-[#145DA0]">
+                  <span className="inline-flex items-center rounded-md border border-[#214C38]/25 bg-white px-2.5 py-0.5 text-xs font-bold text-[#214C38]">
                     {entitlement.planName}
                   </span>
-                  <span className="font-mono text-xs font-bold text-[#172B4D] tabular-nums">
+                  <span className="font-mono text-xs font-bold text-[#29332D] tabular-nums">
                     {entitlement.monthlyLimit < 0
                       ? `${entitlement.usedThisMonth} submitted this month (Unlimited)`
                       : `${entitlement.remainingThisMonth} of ${entitlement.monthlyLimit} monthly application${entitlement.monthlyLimit === 1 ? '' : 's'} remaining`}
                   </span>
-                  <span className="text-xs text-[#4A5D75]">• Resets {entitlement.resetsOnLabel}</span>
+                  <span className="text-xs text-[#4A5A52]">• Resets {entitlement.resetsOnLabel}</span>
                 </div>
-                <p className="text-xs text-[#4A5D75]">
+                <p className="text-xs text-[#4A5A52]">
                   Browsing opportunities is free and unlimited. Every submitted application (including withdrawn or unselected ones) counts toward your monthly allowance in IST. An application is not a confirmed job, and plans never bypass verification or clinical eligibility.
                 </p>
               </div>
@@ -718,7 +742,7 @@ export function NurseDutiesPage() {
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 
         {/* Primary Workspace Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap gap-2 border-b border-[#DCE8DF] pb-3">
           {[
             { id: 'opportunities', label: `Care Opportunities (${opportunities.length})` },
             {
@@ -733,8 +757,8 @@ export function NurseDutiesPage() {
               onClick={() => setMainTab(t.id as any)}
               className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
                 mainTab === t.id
-                  ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                  : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  ? 'border-[#214C38] bg-[#214C38] text-white'
+                  : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
               }`}
             >
               {t.label}
@@ -881,7 +905,7 @@ export function NurseDutiesPage() {
                                 setSelectedOpp(opp);
                                 setApplyNote('');
                               }}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
                             >
                               <FileCheck2 className="h-3.5 w-3.5" /> Inspect & Express Interest
                             </button>
@@ -1068,8 +1092,8 @@ export function NurseDutiesPage() {
                                 <button
                                   type="button"
                                   disabled={busyId === app.id}
-                                  onClick={() => void handleRespond(app.id, 'accept')}
-                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
+                                  onClick={() => setConfirmAction({ type: 'accept', app })}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
                                 >
                                   <FileCheck2 className="h-3.5 w-3.5" /> Accept Duty Offer
                                 </button>
@@ -1077,15 +1101,15 @@ export function NurseDutiesPage() {
                                   type="button"
                                   disabled={busyId === app.id}
                                   onClick={() => void handleRespond(app.id, 'clarify')}
-                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#145DA0] bg-white px-4 text-xs font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#214C38] bg-white px-4 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
                                 >
                                   <MessageSquare className="h-3.5 w-3.5" /> Request Clarification
                                 </button>
                                 <button
                                   type="button"
                                   disabled={busyId === app.id}
-                                  onClick={() => void handleRespond(app.id, 'decline')}
-                                  className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                  onClick={() => setConfirmAction({ type: 'decline', app })}
+                                  className="inline-flex h-9 items-center rounded-lg border border-[#D4E2D7] bg-white px-4 text-xs font-semibold text-[#4A5A52] hover:bg-[#F8F7F1]"
                                 >
                                   Decline Offer
                                 </button>
@@ -1095,7 +1119,7 @@ export function NurseDutiesPage() {
                               <button
                                 type="button"
                                 disabled={busyId === app.id}
-                                onClick={() => void handleWithdraw(app.id)}
+                                onClick={() => setConfirmAction({ type: 'withdraw', app })}
                                 className="inline-flex h-9 items-center rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
                               >
                                 Withdraw Application
@@ -1179,58 +1203,53 @@ export function NurseDutiesPage() {
         )}
       </div>
 
-      {/* Inspect & Apply Modal */}
-      {selectedOpp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-3">
+      {/* Inspect & Apply Responsive ModalSheet */}
+      <ModalSheet
+        open={Boolean(selectedOpp)}
+        onClose={() => setSelectedOpp(null)}
+        title={selectedOpp ? `${selectedOpp.duty_code} — ${selectedOpp.title}` : ''}
+        subtitle={
+          selectedOpp
+            ? `${selectedOpp.locality}, ${selectedOpp.city}${selectedOpp.approx_distance_km != null ? ` (~${selectedOpp.approx_distance_km} km away)` : ''}`
+            : ''
+        }
+      >
+        {selectedOpp && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3.5 text-xs">
               <div>
-                <span className="font-mono text-xs font-bold text-[#1BA39C]">{selectedOpp.duty_code}</span>
-                <h3 className="mt-0.5 text-lg font-bold text-[#172B4D]">{selectedOpp.title}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOpp(null)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
-              <div>
-                <p className="text-slate-500">General Locality</p>
-                <p className="font-semibold text-[#172B4D]">
+                <p className="text-[#5A6C62]">General Locality</p>
+                <p className="font-semibold text-[#29332D]">
                   {selectedOpp.locality}, {selectedOpp.city}
                   {selectedOpp.approx_distance_km != null ? ` (~${selectedOpp.approx_distance_km} km)` : ''}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">Care Mode & Frequency</p>
-                <p className="font-semibold text-[#172B4D]">
+                <p className="text-[#5A6C62]">Care Mode & Frequency</p>
+                <p className="font-semibold text-[#29332D]">
                   {selectedOpp.care_mode} • {selectedOpp.duty_frequency}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">Shift & Start Date</p>
-                <p className="font-semibold text-[#172B4D]">
+                <p className="text-[#5A6C62]">Shift & Start Date</p>
+                <p className="font-semibold text-[#29332D]">
                   {selectedOpp.shift_type} • {selectedOpp.start_date} ({selectedOpp.duration_days}d)
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">Approx. Compensation</p>
-                <p className="font-mono font-bold text-[#172B4D]">{selectedOpp.compensation_display}</p>
+                <p className="text-[#5A6C62]">Approx. Compensation</p>
+                <p className="font-mono font-bold text-[#214C38]">{selectedOpp.compensation_display}</p>
               </div>
             </div>
 
             {selectedOpp.care_notes && (
-              <div className="mt-3 rounded-lg border border-slate-200 p-3 text-xs text-[#4A5D75]">
-                <p className="font-bold text-[#172B4D]">General Care Requirements (Masked)</p>
+              <div className="rounded-xl border border-[#DCE8DF] p-3 text-xs text-[#4A5A52]">
+                <p className="font-bold text-[#29332D]">General Care Requirements (Masked)</p>
                 <p className="mt-1 leading-relaxed">{selectedOpp.care_notes}</p>
               </div>
             )}
 
-            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <strong>Important Marketplace Notice:</strong> Submitting an application expresses your interest to Maruti Dreamkits Admin and is <strong>not</strong> a confirmed assignment. Family identity and residential address remain protected.
               {entitlement && entitlement.monthlyLimit >= 0 && (
                 <span className="mt-1 block">
@@ -1244,9 +1263,9 @@ export function NurseDutiesPage() {
               )}
             </div>
 
-            <form onSubmit={(e) => void handleApply(e)} className="mt-4 space-y-3">
+            <form onSubmit={(e) => void handleApply(e)} className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
+                <label className="mb-1 block text-xs font-semibold text-[#29332D]">
                   Optional Note to Maruti Dreamkits Coordinator
                 </label>
                 <textarea
@@ -1254,7 +1273,7 @@ export function NurseDutiesPage() {
                   value={applyNote}
                   onChange={(e) => setApplyNote(e.target.value)}
                   placeholder="Share relevant experience, earliest availability, or commute notes..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#D4E2D7] px-3 py-2 text-sm"
                 />
               </div>
 
@@ -1267,14 +1286,14 @@ export function NurseDutiesPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedOpp(null)}
-                    className="h-10 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="h-10 rounded-xl border border-[#D4E2D7] bg-white px-4 text-xs font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={applyBusy}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#145DA0] px-5 text-xs font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#214C38] px-5 text-xs font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
                   >
                     {applyBusy && <Loader2 className="h-4 w-4 animate-spin" />}
                     Submit Application
@@ -1283,8 +1302,46 @@ export function NurseDutiesPage() {
               )}
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </ModalSheet>
+
+      {/* Confirm Withdraw / Accept Offer / Decline Offer */}
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.type === 'withdraw'
+            ? `Withdraw Application for ${confirmAction.app.duty_code}?`
+            : confirmAction?.type === 'accept'
+              ? `Accept Formal Duty Offer ${confirmAction.app.duty_code}?`
+              : `Decline Formal Duty Offer ${confirmAction?.app?.duty_code || ''}?`
+        }
+        description={
+          confirmAction?.type === 'withdraw'
+            ? 'Withdrawing cancels your expression of interest for this opportunity. Note that withdrawn applications still count toward your monthly application allowance.'
+            : confirmAction?.type === 'accept'
+              ? 'Accepting confirms your availability for the listed shift conditions. Maruti Dreamkits Admin will issue final assignment confirmation after family agreement.'
+              : 'Declining informs the Maruti Dreamkits Care Coordinator that you are unavailable for this duty offer.'
+        }
+        confirmLabel={
+          confirmAction?.type === 'withdraw'
+            ? 'Yes, Withdraw Application'
+            : confirmAction?.type === 'accept'
+              ? 'Yes, Accept Offer'
+              : 'Yes, Decline Offer'
+        }
+        tone={confirmAction?.type === 'accept' ? 'primary' : 'danger'}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (!confirmAction) return;
+          const { type, app } = confirmAction;
+          setConfirmAction(null);
+          if (type === 'withdraw') {
+            void handleWithdraw(app.id);
+          } else {
+            void handleRespond(app.id, type);
+          }
+        }}
+      />
     </WorkspaceShell>
   );
 }
