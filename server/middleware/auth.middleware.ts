@@ -112,8 +112,9 @@ export function requireAuth(req: AuthenticatedRequest, _res: Response, next: Nex
     return;
   }
 
-  // Update sliding last_seen_at softly
+  // Update sliding last_seen_at and user last_active_at softly
   db.prepare("UPDATE sessions SET last_seen_at = datetime('now') WHERE token_hash = ?").run(tokenHash);
+  db.prepare("UPDATE users SET last_active_at = datetime('now') WHERE id = ?").run(row.id);
 
   req.user = {
     id: row.id,

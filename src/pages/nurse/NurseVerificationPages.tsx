@@ -33,7 +33,7 @@ export function NurseDocumentsPage() {
   const [docs, setDocs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  const [ocrRunningId, setOcrRunningId] = useState<number | null>(null);
+  const [ocrRunningId, setOcrRunningId] = useState<string | number | null>(null);
   const [expiryInputs, setExpiryInputs] = useState<Record<string, string>>({});
   const [previewDoc, setPreviewDoc] = useState<any>(null);
   const [pendingReplace, setPendingReplace] = useState<{
@@ -91,7 +91,7 @@ export function NurseDocumentsPage() {
     void handleUpload(docType, file);
   };
 
-  const handleRunOcr = async (docId: number) => {
+  const handleRunOcr = async (docId: string | number) => {
     setOcrRunningId(docId);
     setNotice(null);
     try {
@@ -123,8 +123,8 @@ export function NurseDocumentsPage() {
           }
         />
 
-        <InlineNotice tone="info" title="Private Document Handling & Confidentiality">
-          Uploaded identity, address, and nursing certificates are stored in private server storage, never cached offline by the app, and accessed only by you and authorised Maruti Dreamkits verification staff. Already-verified documents are locked to protect verification integrity unless expired or flagged for correction.
+        <InlineNotice tone="info" title="Private Document Vault (Supabase Storage · Mumbai ap-south-1)">
+          Uploaded identity, address, and nursing certificates are stored in our private Supabase Storage bucket (<code>nurse-kyc-docs</code>), opened only via short-lived 60-second signed URLs, never cached offline, and accessed strictly by you and authorised Maruti Dreamkits verification staff.
         </InlineNotice>
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}

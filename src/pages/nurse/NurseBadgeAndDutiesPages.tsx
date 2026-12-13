@@ -12,11 +12,13 @@ import {
   Lock,
   MapPin,
   MessageSquare,
+  Receipt,
   ShieldCheck,
   Upload,
 } from 'lucide-react';
 import { PORTAL_LOGO_SRC, WorkspaceShell } from '@/components/layout/PortalShell';
 import { ConfirmModal, InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { GstPriceBreakdownStrip, Rule46TaxInvoiceCard } from '@/components/GstInvoiceCard';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
@@ -26,6 +28,7 @@ export function NurseVerifiedBadgePage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   // Payment submission state
@@ -142,8 +145,27 @@ export function NurseVerifiedBadgePage() {
       <div className="space-y-6">
         <SectionHeader
           title="Get Verified with Maruti Dreamkits"
-          subtitle={`Optional ₹${feeAmount} in-person verification & practical competency assessment (valid ${validityDays} days once awarded).`}
-          action={<StatusBadge status={badgeStatus} />}
+          subtitle={`Optional ₹${feeAmount} (Inclusive of 18% GST · SAC 998519) in-person verification & practical competency assessment (valid ${validityDays} days once awarded).`}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setInvoiceModalOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#C5DEC9] bg-white px-3 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7] cursor-pointer"
+              >
+                <Receipt className="h-3.5 w-3.5" />
+                Rule 46 Tax Invoice
+              </button>
+              <StatusBadge status={badgeStatus} />
+            </div>
+          }
+        />
+
+        <GstPriceBreakdownStrip
+          label="Verified Badge Assessment Fee"
+          grossAmountInr={feeAmount}
+          sacCode="998519"
+          placeOfSupplyState={profile?.state || 'Delhi'}
         />
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
@@ -269,8 +291,10 @@ export function NurseVerifiedBadgePage() {
                 <SurfaceCard className="p-6">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <CreditCard className="h-5 w-5 text-[#145DA0]" />
-                      <h3 className="text-base font-bold text-[#172B4D]">Step 1: ₹{feeAmount} Assessment Fee & Receipt</h3>
+                      <CreditCard className="h-5 w-5 text-[#214C38]" />
+                      <h3 className="text-base font-bold text-[#29332D]">
+                        Step 1: ₹{feeAmount} Assessment Fee (Incl. 18% GST) & Receipt
+                      </h3>
                     </div>
                     <StatusBadge
                       status={paymentVerified ? 'Verified' : paymentPending ? 'Payment Pending' : badge?.payment_status || 'Not Paid'}
@@ -513,12 +537,38 @@ export function NurseVerifiedBadgePage() {
           </div>
         )}
       </div>
+
+      <ModalSheet
+        open={invoiceModalOpen}
+        onClose={() => setInvoiceModalOpen(false)}
+        title="Rule 46 CGST Tax Invoice — Verified Badge"
+        subtitle="SAC 998519 · Inclusive of 18% GST (9% CGST + 9% SGST for Delhi, or 18% IGST outside Delhi)"
+      >
+        <Rule46TaxInvoiceCard
+          planTitle="Maruti Dreamkits Verified Badge Assessment"
+          description="In-person original credential check & practical clinical competency verification"
+          sacCode="998519"
+          grossAmountInr={feeAmount}
+          recipientName={user?.full_name || 'Registered Nurse'}
+          recipientEmail={user?.email || ''}
+          defaultState={profile?.state || 'Delhi'}
+          invoiceNumber={badge?.receipt_number || undefined}
+          transactionRef={badge?.transaction_ref || undefined}
+          paymentStatus={
+            paymentVerified
+              ? 'Paid & Verified'
+              : paymentPending
+                ? 'Payment Evidence Submitted — Verification Pending'
+                : 'Tax Invoice Preview (Pre-Payment)'
+          }
+        />
+      </ModalSheet>
     </WorkspaceShell>
   );
 }
 
 export function NurseDutiesPage() {
-  const { meta } = useAuth();
+  const { meta, user } = useAuth();
   const searchString = useSearch();
   const resolveTabFromQuery = (qs: string): 'opportunities' | 'applications' | 'confirmed' => {
     const q = new URLSearchParams(qs).get('tab');
@@ -548,6 +598,7 @@ export function NurseDutiesPage() {
   const [careModeFilter, setCareModeFilter] = useState<string>('');
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [proInvoiceOpen, setProInvoiceOpen] = useState(false);
 
   // Inspect & Apply drawer/modal state
   const [selectedOpp, setSelectedOpp] = useState<any>(null);
@@ -555,8 +606,8 @@ export function NurseDutiesPage() {
   const [applyBusy, setApplyBusy] = useState(false);
 
   // Respond / withdraw confirmation modal state
-  const [notes, setNotes] = useState<Record<number, string>>({});
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | number | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     type: 'withdraw' | 'accept' | 'decline';
     app: any;
@@ -619,13 +670,13 @@ export function NurseDutiesPage() {
     }
   };
 
-  const handleWithdraw = async (applicationId: number) => {
+  const handleWithdraw = async (applicationId: string | number) => {
     setBusyId(applicationId);
     setNotice(null);
     try {
       await apiRequest(`/api/nurse/applications/${applicationId}/withdraw`, {
         method: 'POST',
-        body: { note: notes[applicationId] || '' },
+        body: { note: notes[String(applicationId)] || '' },
       });
       setNotice({
         tone: 'info',
@@ -639,10 +690,11 @@ export function NurseDutiesPage() {
     }
   };
 
-  const [expandedConditions, setExpandedConditions] = useState<Record<number, boolean>>({});
+  const [expandedConditions, setExpandedConditions] = useState<Record<string, boolean>>({});
 
-  const handleMarkViewed = async (offerId: number, currentOfferStatus?: string) => {
-    setExpandedConditions((prev) => ({ ...prev, [offerId]: !prev[offerId] }));
+  const handleMarkViewed = async (offerId: string | number, currentOfferStatus?: string) => {
+    const key = String(offerId);
+    setExpandedConditions((prev) => ({ ...prev, [key]: !prev[key] }));
     if (currentOfferStatus === 'Sent') {
       try {
         await apiRequest(`/api/duties/offers/${offerId}/view`, { method: 'POST' });
@@ -653,13 +705,13 @@ export function NurseDutiesPage() {
     }
   };
 
-  const handleRespond = async (offerId: number, action: 'accept' | 'decline' | 'clarify') => {
+  const handleRespond = async (offerId: string | number, action: 'accept' | 'decline' | 'clarify') => {
     setBusyId(offerId);
     setNotice(null);
     try {
       await apiRequest(`/api/duties/offers/${offerId}/respond`, {
         method: 'POST',
-        body: { action, note: notes[offerId] || '' },
+        body: { action, note: notes[String(offerId)] || '' },
       });
       await load();
       setNotice({
@@ -730,14 +782,52 @@ export function NurseDutiesPage() {
                   Browsing opportunities is free and unlimited. Every submitted application (including withdrawn or unselected ones) counts toward your monthly allowance in IST. An application is not a confirmed job, and plans never bypass verification or clinical eligibility.
                 </p>
               </div>
-              {!entitlement.canApply && (
-                <span className="inline-flex shrink-0 items-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
-                  Monthly Limit Reached
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setProInvoiceOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#214C38]/30 bg-white px-3 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7] cursor-pointer"
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  Nurse Pro ₹299/mo (Incl. 18% GST)
+                </button>
+                {!entitlement.canApply && (
+                  <span className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
+                    Monthly Limit Reached
+                  </span>
+                )}
+              </div>
             </div>
           </SurfaceCard>
         )}
+
+        <ModalSheet
+          open={proInvoiceOpen}
+          onClose={() => setProInvoiceOpen(false)}
+          title="Nurse Pro Plan — ₹299/month (Inclusive of 18% GST)"
+          subtitle="SAC 998314 · Unlimited monthly applications, priority alerts, and Rule 46 CGST Tax Invoice"
+        >
+          <div className="space-y-4">
+            <GstPriceBreakdownStrip
+              label="Nurse Pro Plan (Monthly)"
+              grossAmountInr={299}
+              sacCode="998314"
+              placeOfSupplyState="Delhi"
+            />
+            <Rule46TaxInvoiceCard
+              planTitle="Nurse Pro Plan (Monthly Subscription)"
+              description="Unlimited monthly duty applications & priority opportunity alerts (IT / Portal Platform Services)"
+              sacCode="998314"
+              grossAmountInr={299}
+              recipientName={user?.full_name || 'Registered Nurse'}
+              recipientEmail={user?.email || ''}
+              defaultState="Delhi"
+              paymentStatus={
+                entitlement?.planCode === 'pro' ? 'Active Subscription' : 'Tax Invoice Preview (Pre-Activation)'
+              }
+            />
+          </div>
+        </ModalSheet>
 
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 

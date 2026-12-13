@@ -4,10 +4,12 @@ import {
   AGENCY_ENQUIRY_STATUSES,
   AGENCY_INTEREST_OPTIONS,
   AGENCY_ORG_TYPES,
+  ANNOUNCEMENT_TYPES,
   APPLICATION_STATUSES,
   ASSESSMENT_CENTRES,
   ASSESSMENT_SLOTS,
   ASSIGNMENT_STATUSES,
+  AVAILABILITY_STATUSES,
   BADGE_STATUSES,
   BUSINESS_TIMEZONE,
   CARE_MODES,
@@ -17,6 +19,7 @@ import {
   CLINICAL_RECOMMENDATIONS,
   COMMUNITY_CATEGORIES,
   COMMUNITY_REPORT_REASONS,
+  CRM_NOTE_TYPES,
   DOCUMENT_TYPES,
   DUTY_FREQUENCIES,
   DUTY_RISK_CLASSIFICATIONS,
@@ -26,6 +29,7 @@ import {
   FAMILY_ENQUIRY_STATUSES,
   FORMAL_OFFER_STATUSES,
   INDIAN_STATES,
+  LEARNING_CATEGORIES,
   LEGACY_SKILL_LABELS,
   MATCH_CLASSIFICATIONS,
   POLICE_STATUSES,
@@ -33,6 +37,12 @@ import {
   PRIVACY_REQUEST_STATUSES,
   PRIVACY_REQUEST_TYPES,
   PROFILE_STATUSES,
+  RECRUITMENT_SOURCES,
+  REFERRAL_ELIGIBILITY_STATUSES,
+  REMINDER_TEMPLATES,
+  REWARD_APPROVAL_STATUSES,
+  REWARD_CATEGORIES,
+  REWARD_CYCLE_STATUSES,
   SCREENING_QUESTIONS,
   SCREENING_REVIEW_STATUSES,
   SKILL_ASSESSMENT_STATUSES,
@@ -53,6 +63,7 @@ import { assignmentRouter } from './assignment.routes';
 import { authRouter } from './auth.routes';
 import { communityRouter } from './community.routes';
 import { enquiryRouter } from './enquiry.routes';
+import { networkRouter } from './network.routes';
 import { nurseRouter } from './nurse.routes';
 import { privacyRouter } from './privacy.routes';
 
@@ -138,6 +149,16 @@ apiRouter.get('/meta', (_req, res) => {
     policyVersions: POLICY_VERSIONS,
     privacyRequestTypes: PRIVACY_REQUEST_TYPES,
     privacyRequestStatuses: PRIVACY_REQUEST_STATUSES,
+    availabilityStatuses: AVAILABILITY_STATUSES,
+    recruitmentSources: RECRUITMENT_SOURCES,
+    crmNoteTypes: CRM_NOTE_TYPES,
+    rewardCategories: REWARD_CATEGORIES,
+    rewardCycleStatuses: REWARD_CYCLE_STATUSES,
+    rewardApprovalStatuses: REWARD_APPROVAL_STATUSES,
+    referralEligibilityStatuses: REFERRAL_ELIGIBILITY_STATUSES,
+    learningCategories: LEARNING_CATEGORIES,
+    announcementTypes: ANNOUNCEMENT_TYPES,
+    reminderTemplates: REMINDER_TEMPLATES,
   });
 });
 
@@ -146,6 +167,7 @@ apiRouter.get('/verification-rules', requireAuth, listVerificationRulesControlle
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/enquiries', enquiryRouter);
 apiRouter.use('/', privacyRouter);
+apiRouter.use('/', networkRouter);
 apiRouter.use('/', nurseRouter);
 apiRouter.use('/', assignmentRouter);
 apiRouter.use('/', communityRouter);

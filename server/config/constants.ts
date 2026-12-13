@@ -679,3 +679,93 @@ export const LEGAL_CONFIG_DEFAULTS: Record<string, string> = {
   legal_effective_date: 'Draft v1.0 — Pending Qualified Legal Review',
 };
 
+// =============================================================================
+// PHASE 7: NURSE NETWORK, AVAILABILITY, REWARDS, REFERRALS, LEARNING & RELIABILITY
+// =============================================================================
+
+export const AVAILABILITY_STATUSES = [
+  'Available for Work',
+  'Currently Working',
+  'Available from Future Date',
+  'Temporarily Unavailable',
+] as const;
+export type AvailabilityStatus = (typeof AVAILABILITY_STATUSES)[number];
+
+export const RECRUITMENT_SOURCES = [
+  'Direct Portal',
+  'Nurse Referral',
+  'Nursing College / Alumni',
+  'Hospital / Clinic Network',
+  'Community Outreach',
+  'Social / Digital Campaign',
+  'Admin Onboarded',
+] as const;
+
+export const CRM_NOTE_TYPES = [
+  'Internal Note',
+  'Follow-Up',
+  'Availability Check',
+  'Retention Call',
+  'Inactivity Outreach',
+] as const;
+
+export const REWARD_CATEGORIES = [
+  'Completed Assignment',
+  'Learning Achievement',
+  'Verified Referral',
+  'Verified Service Contribution',
+  'Admin-Approved Activity',
+] as const;
+export type RewardCategory = (typeof REWARD_CATEGORIES)[number];
+
+export const REWARD_CYCLE_STATUSES = [
+  'Draft',
+  'Active',
+  'Under Review',
+  'Published',
+  'Closed',
+] as const;
+
+export const REWARD_APPROVAL_STATUSES = [
+  'Pending Review',
+  'Approved',
+  'Rejected',
+  'Fulfilled',
+] as const;
+
+export const REFERRAL_ELIGIBILITY_STATUSES = [
+  'Pending Profile',
+  'Pending Review',
+  'Eligible',
+  'Ineligible',
+  'Duplicate Blocked',
+] as const;
+
+export const LEARNING_CATEGORIES = [
+  'Homecare Safety',
+  'Infection Prevention',
+  'Patient Handling',
+  'Documentation Practices',
+  'Professional Conduct',
+  'Patient Privacy',
+  'Care Handover',
+] as const;
+
+export const ANNOUNCEMENT_TYPES = [
+  'Announcement',
+  'Reminder',
+  'Learning',
+  'Rewards',
+] as const;
+
+export const REMINDER_TEMPLATES = [
+  { key: 'profile_completion', label: 'Profile Completion Reminder', link: '/nurse/profile' },
+  { key: 'availability_update', label: 'Availability Update Reminder', link: '/nurse/availability' },
+  { key: 'document_expiry', label: 'Document Expiry & Renewal Reminder', link: '/nurse/documents' },
+  { key: 'pending_verification', label: 'Pending Verification Reminder', link: '/nurse/review-submit' },
+  { key: 'new_opportunities', label: 'New Care Opportunities Alert', link: '/nurse/duties' },
+  { key: 'reward_announcement', label: 'DreamCare Rewards Cycle Announcement', link: '/nurse/rewards' },
+  { key: 'learning_module', label: 'New Nurse Learning Module Alert', link: '/nurse/learning' },
+] as const;
+
+

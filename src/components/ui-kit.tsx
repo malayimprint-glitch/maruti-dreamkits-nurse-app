@@ -122,6 +122,23 @@ const STATUS_STYLES: Record<string, string> = {
   Closed: 'bg-stone-100 text-stone-600 border-stone-200',
   Escalated: 'bg-red-50 text-red-800 border-red-200',
   'Not Uploaded': 'bg-stone-100 text-stone-600 border-stone-200',
+
+  // Phase 7 — Availability, Rewards, Referrals & Reliability statuses
+  'Available for Work': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Currently Working': 'bg-[#E4F1E7] text-[#214C38] border-[#8EAA91]/60',
+  'Available from Future Date': 'bg-teal-50 text-teal-800 border-teal-200',
+  'Temporarily Unavailable': 'bg-slate-100 text-slate-700 border-slate-200',
+  'Pending Review': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Pending Profile': 'bg-slate-100 text-slate-700 border-slate-200',
+  Fulfilled: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Published: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Eligible: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Ineligible: 'bg-red-50 text-red-800 border-red-200',
+  'Duplicate Blocked': 'bg-red-50 text-red-800 border-red-200',
+  'Under Dispute Review': 'bg-amber-50 text-amber-800 border-amber-200',
+  'Resolved - Updated': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Resolved - Upheld': 'bg-teal-50 text-teal-800 border-teal-200',
+  Corrected: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -378,7 +395,7 @@ export function PrivateFilePreviewModal({
   doc,
   onClose,
 }: {
-  doc: { id?: number; original_name: string; mime_type: string; customUrl?: string } | null;
+  doc: { id?: string | number; storage_path?: string; original_name: string; mime_type: string; customUrl?: string } | null;
   onClose: () => void;
 }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -394,7 +411,9 @@ export function PrivateFilePreviewModal({
     setError('');
     setBlobUrl(null);
 
-    const targetUrl = doc.customUrl || `/api/documents/${doc.id}/file`;
+    const targetUrl = doc.storage_path
+      ? `storage:${doc.storage_path}`
+      : doc.customUrl || `/api/documents/${doc.id}/file`;
     fetchAuthorizedBlobUrl(targetUrl)
       .then((res) => {
         if (!active) {
@@ -425,8 +444,8 @@ export function PrivateFilePreviewModal({
       <div className="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
           <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-[#172B4D]">{doc.original_name}</h3>
-            <p className="text-xs text-slate-500">Private Authenticated Document Preview</p>
+            <h3 className="truncate text-base font-bold text-[#29332D]">{doc.original_name}</h3>
+            <p className="text-xs text-[#4C5D53]">Private 60-Second Signed URL Preview · Supabase Storage</p>
           </div>
           <button
             type="button"

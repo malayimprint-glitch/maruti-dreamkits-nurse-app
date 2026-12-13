@@ -1,1016 +1,535 @@
 import { useState } from 'react';
 import { Link } from 'wouter';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
-  Baby,
-  CalendarClock,
-  Check,
+  Award,
+  Bandage,
+  BookOpen,
+  BriefcaseMedical,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ClipboardCheck,
-  Clock,
-  Compass,
   ExternalLink,
-  FileText,
-  Handshake,
+  Gift,
+  Headphones,
   HeartPulse,
   Home,
-  RotateCcw,
   ShieldCheck,
+  Smartphone,
+  Sparkles,
   Stethoscope,
-  UserPlus,
+  UserCheck,
+  Wind,
 } from 'lucide-react';
 import { PublicShell } from '@/components/layout/PortalShell';
-import { SurfaceCard } from '@/components/ui-kit';
+import { ModalSheet, SurfaceCard } from '@/components/ui-kit';
 import { VerificationInfographic } from '@/components/VerificationInfographic';
+import {
+  DreamCareRewardsShowcase,
+  FourStepJourneyInfographic,
+  HeroVisualShowcase,
+  IMG_CELEBRATION,
+  IMG_FEMALE_VITALS,
+  IMG_MALE_ELDERLY,
+  IMG_MALE_MOBILE,
+  IMG_MALE_REHAB,
+  IMG_TEAM_TABLET,
+  OldVsNewInfographic,
+  SafePhoto,
+} from '@/components/HomepageVisuals';
 import { useAuth } from '@/context/auth-context';
 import { useLanguage } from '@/context/language-context';
+import { ENABLE_EXTRAS } from '@/lib/features';
 
-const HERO_NURSE_IMG = '/src/assets/images/hertility_editorial_nurse_hero_1796769206605.jpg';
-const CARE_HANDS_IMG = '/src/assets/images/hertility_editorial_care_hands_1796769207195.jpg';
-const FLEX_NURSES_IMG = '/src/assets/images/natural_nurse_flexibility_1795998702901.jpg';
-const FAMILY_INTRO_IMG = '/src/assets/images/natural_family_care_1795998703388.jpg';
-const PORTRAIT_SMILE_IMG = '/src/assets/images/natural_nurse_portrait_1795998701878.jpg';
-
-function EditorialPhoto({
-  src,
-  alt,
-  className = '',
-}: {
-  src: string;
+interface BenefitCardItem {
+  id: string;
+  title: string;
+  tagline: string;
+  photo: string;
   alt: string;
-  className?: string;
-}) {
-  const [failed, setFailed] = useState(false);
-  if (failed) {
-    return (
-      <div
-        className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#E4F1E7] via-[#F4EFE6] to-[#F5E9E0] p-8 text-center ${className}`}
-      >
-        <HeartPulse className="h-10 w-10 text-[#214C38]" />
-        <p className="mt-3 font-editorial text-lg font-medium text-[#214C38]">Maruti Dreamkits</p>
-        <p className="mt-1 text-xs text-[#4C5A52]">{alt}</p>
-      </div>
-    );
-  }
-  return (
-    <img
-      src={src}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className={className}
-    />
-  );
+  icon: typeof BriefcaseMedical;
+  details: string[];
+  ctaLabel: string;
+  ctaHref: string;
+}
+
+interface SpecialtyItem {
+  id: string;
+  title: string;
+  short: string;
+  icon: typeof HeartPulse;
+  focus: string;
 }
 
 export function WelcomePage() {
-  const { user } = useAuth();
+  const { user, meta } = useAuth();
   const { tr } = useLanguage();
+  const reduced = useReducedMotion();
 
-  const portalHref = user
-    ? user.role === 'admin' || user.role === 'clinical_reviewer'
-      ? '/admin/dashboard'
-      : '/nurse/dashboard'
-    : '/register';
+  const isStaff = user?.role === 'admin' || user?.role === 'clinical_reviewer';
+  const registerOrPortalHref = user ? (isStaff ? '/admin/dashboard' : '/nurse/dashboard') : '/register';
 
-  // Interactive 3-Step Nurse Fit Finder (Hertility-style guided self-check)
-  const [quizStep, setQuizStep] = useState<0 | 1 | 2 | 3>(0);
-  const [selectedCare, setSelectedCare] = useState<string>('elderly');
-  const [selectedShift, setSelectedShift] = useState<string>('day-12');
-  const [selectedDocs, setSelectedDocs] = useState<string>('basic');
+  const badgeFee = meta?.platformSettings?.verified_badge_fee_inr;
+  const freePlan = meta?.subscriptionPlans?.find((p) => p.code === 'free');
+  const freeMonthlyLimit = freePlan?.monthly_application_limit;
+  const mandatoryDocLabels = (meta?.documentTypes || [])
+    .filter((d) => d.required)
+    .map((d) => d.label);
 
-  // Interactive Step-by-Step Editorial Explorer
-  const [activeStepIdx, setActiveStepIdx] = useState(0);
-
-  // Interactive Specialty Explorer
-  const [activeSpecialtyId, setActiveSpecialtyId] = useState('elderly');
-
-  // Interactive FAQ Accordion
+  const [selectedBenefit, setSelectedBenefit] = useState<BenefitCardItem | null>(null);
+  const [selectedSpecialty, setSelectedSpecialty] = useState<SpecialtyItem | null>(null);
+  const [activeInfoModal, setActiveInfoModal] = useState<'rewards' | 'verification' | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  const careOptions = [
+  const scrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // Visual Photo-Led Benefits — Real Male & Female Indian Nurses in Action
+  const visualBenefits: BenefitCardItem[] = [
     {
-      id: 'elderly',
-      label: tr('Elderly & Daily Care', 'बुजुर्ग और दैनिक देखभाल'),
-      hint: tr('Mobility, medicines & gentle company', 'दवाइयां, सहारा और दैनिक देखभाल'),
-      icon: HeartPulse,
+      id: 'opportunities',
+      title: 'Matched Homecare Shifts',
+      tagline: 'Day, night & live-in duties near you.',
+      photo: IMG_MALE_ELDERLY,
+      alt: 'Indian male homecare nurse checking blood pressure of a smiling senior man at home',
+      icon: BriefcaseMedical,
+      details: [
+        'Choose from Day, Night, 12-hour, 24-hour, Visiting, or Live-in shifts.',
+        'See locality, shift duration, care type, and required skills upfront.',
+        'Apply in one tap whenever you are available.',
+      ],
+      ctaLabel: user ? 'Open Opportunities' : 'Register to Explore',
+      ctaHref: user ? '/nurse/duties' : '/register',
     },
     {
-      id: 'post-op',
-      label: tr('Post-Surgery Recovery', 'सर्जरी के बाद रिकवरी'),
-      hint: tr('Wound care, vitals & discharge recovery', 'ड्रेसिंग, वाइटल्स और रिकवरी सहायता'),
+      id: 'profile',
+      title: 'One Digital Nurse Profile',
+      tagline: 'Upload docs once. Apply in seconds.',
+      photo: IMG_MALE_MOBILE,
+      alt: 'Indian male nurse smiling while checking his nurse profile on a smartphone',
+      icon: Smartphone,
+      details: [
+        'Store qualifications, skills, shift preferences, and ID proofs in one private vault.',
+        'No more repeatedly sending documents on WhatsApp or paper.',
+        'Switch your availability on or off anytime.',
+      ],
+      ctaLabel: user ? 'Edit My Profile' : 'Build Your Profile',
+      ctaHref: user ? '/nurse/profile' : '/register',
+    },
+    {
+      id: 'support',
+      title: 'Real Human Coordination',
+      tagline: 'Dedicated team guides every placement.',
+      photo: IMG_TEAM_TABLET,
+      alt: 'Male and female Indian nurses reviewing care plans together on a tablet',
+      icon: Headphones,
+      details: [
+        'Track every application clearly from shortlist to confirmed duty offer.',
+        'Our coordinators arrange introductions and stay available during duties.',
+        'Direct portal helpdesk whenever you need support.',
+      ],
+      ctaLabel: 'See How It Works',
+      ctaHref: '/how-it-works',
+    },
+    {
+      id: 'rehab',
+      title: 'Work That Values Your Skills',
+      tagline: 'Put specialised clinical care to work.',
+      photo: IMG_MALE_REHAB,
+      alt: 'Indian male nurse supporting an older patient during home recovery walking exercises',
       icon: Activity,
+      details: [
+        'Opportunities spanning elderly care, stroke recovery, post-surgery, and critical care.',
+        'Showcase your ANM, GNM, B.Sc., or caregiving strengths clearly.',
+        'Build a verified track record of completed homecare duties.',
+      ],
+      ctaLabel: user ? 'Browse Duties' : 'Register Free',
+      ctaHref: user ? '/nurse/duties' : '/register',
     },
     {
-      id: 'mother-baby',
-      label: tr('Mother & Newborn Care', 'माँ और शिशु देखभाल'),
-      hint: tr('Postnatal support & newborn routines', 'प्रसव के बाद माँ व नवजात की देखभाल'),
-      icon: Baby,
+      id: 'clarity',
+      title: 'Safe, Clear Homecare',
+      tagline: 'Know shift details before you accept.',
+      photo: IMG_FEMALE_VITALS,
+      alt: 'Indian female nurse smiling while checking pulse vitals of an elderly woman at home',
+      icon: ShieldCheck,
+      details: [
+        'Clear shift timings, care expectations, and duty workspace inside the app.',
+        'Log daily vitals and shift handovers cleanly from your phone.',
+        'Transparent profile review and optional Verified Badge.',
+      ],
+      ctaLabel: user ? 'Open My Portal' : 'Join Now',
+      ctaHref: user ? '/nurse/dashboard' : '/register',
     },
+    ...(ENABLE_EXTRAS
+      ? [
+          {
+            id: 'rewards',
+            title: 'Recognition & Rewards',
+            tagline: 'Earn points & bi-monthly celebrations.',
+            photo: IMG_CELEBRATION,
+            alt: 'Two Indian male nurses and one Indian female nurse smiling proudly together',
+            icon: Gift,
+            details: [
+              'Collect points for reliable duties, 5-minute learning guides, and nurse referrals.',
+              'Celebrate milestones every two months with DreamCare Rewards.',
+              'Grow your professional reputation over time.',
+            ],
+            ctaLabel: user ? 'Open Rewards' : 'Join & Earn',
+            ctaHref: user ? '/nurse/rewards' : '/register',
+          },
+        ]
+      : []),
+  ];
+
+  // Compact Visual Care Specialties (Zero Legal Footnotes on Homepage)
+  const specialties: SpecialtyItem[] = [
     {
-      id: 'icu',
-      label: tr('ICU & Specialised Care', 'होम ICU और विशेष देखभाल'),
-      hint: tr('Oxygen, tube feeding & high-skill duties', 'ऑक्सीजन, ट्यूब फीडिंग और विशेषज्ञ केयर'),
+      id: 'general-homecare',
+      title: 'General Homecare',
+      short: 'Vitals & daily nursing',
       icon: Stethoscope,
-    },
-  ];
-
-  const shiftOptions = [
-    {
-      id: 'short',
-      label: tr('Short Shifts (2–7 Days)', 'छोटी ड्यूटी (2–7 दिन)'),
-      hint: tr('Flexible recovery or respite bookings', 'लचीली और कम अवधि की बुकिंग'),
+      focus: 'Routine home nursing care, daily vitals charting, and doctor-ordered medication routines.',
     },
     {
-      id: 'day-12',
-      label: tr('12-Hour Day Duty', '12-घंटे डे शिफ्ट'),
-      hint: tr('Predictable daytime hours near your home', 'दिन के समय अपने क्षेत्र में काम'),
-    },
-    {
-      id: 'night-12',
-      label: tr('12-Hour Night Duty', '12-घंटे नाइट शिफ्ट'),
-      hint: tr('Overnight monitoring & calm care routines', 'रात में शांत देखभाल और निगरानी'),
-    },
-    {
-      id: 'long-term',
-      label: tr('Monthly / Live-In Care', 'मासिक / लिव-इन केयर'),
-      hint: tr('Steady income with 1 to 12 month assignments', '1 से 12 महीने तक स्थिर कार्य'),
-    },
-  ];
-
-  const docOptions = [
-    {
-      id: 'basic',
-      label: tr('Photo ID & Address Proof', 'फोटो आईडी और पता प्रमाण'),
-      hint: tr('Aadhaar, PAN, Voter ID or Utility Bill — enough to start today', 'आधार, पैन या बिजली बिल — आज शुरू करने के लिए पर्याप्त'),
-    },
-    {
-      id: 'nursing',
-      label: tr('ID + ANM / GNM / B.Sc. Certificate', 'आईडी + ANM / GNM / B.Sc. प्रमाण-पत्र'),
-      hint: tr('Helps unlock clinical recovery & post-surgery duties', 'क्लिनिकल और पोस्ट-सर्जरी ड्यूटी के लिए उपयोगी'),
-    },
-    {
-      id: 'council',
-      label: tr('ID + Nursing Council Registration', 'आईडी + नर्सिंग काउंसिल पंजीकरण'),
-      hint: tr('Best for specialised nursing & high-acuity care opportunities', 'विशेषज्ञ और उच्च-स्तरीय नर्सिंग अवसरों के लिए श्रेष्ठ'),
-    },
-  ];
-
-  const journeySteps = [
-    {
-      num: '01',
-      shortTab: tr('Sign Up Free', 'निःशुल्क जुड़ें'),
-      heading: tr('Create your nurse profile in 2 minutes', '2 मिनट में अपनी नर्स प्रोफ़ाइल बनाएं'),
-      summary: tr(
-        'Sign up with your mobile number and a quick 6-digit OTP. Zero registration fee, and you can save your draft anytime.',
-        'अपने मोबाइल नंबर और 6-अंकों के OTP से निःशुल्क जुड़ें। आप अपनी जानकारी कभी भी सेव कर सकते हैं।'
-      ),
-      bullets: [
-        tr('Add your city, preferred shifts, and care experience', 'अपना शहर, पसंदीदा शिफ्ट और अनुभव जोड़ें'),
-        tr('100% free nurse registration — no hidden fees', 'नर्सों के लिए 100% निःशुल्क पंजीकरण'),
-        tr('Clear English & Hindi interface designed for mobile', 'मोबाइल के लिए सरल हिंदी और अंग्रेजी इंटरफ़ेस'),
-      ],
-      cta: user ? tr('Open My Profile', 'मेरी प्रोफ़ाइल खोलें') : tr('Register Free', 'निःशुल्क पंजीकरण'),
-      href: user ? '/nurse/profile' : '/register',
-      image: FLEX_NURSES_IMG,
-      alt: 'Two Indian nurses registering on mobile in a bright room',
-    },
-    {
-      num: '02',
-      shortTab: tr('2 Simple Docs', '2 आसान दस्तावेज़'),
-      heading: tr('Start with just Photo ID & Address Proof', 'सिर्फ़ फोटो आईडी और पते के प्रमाण से शुरू करें'),
-      summary: tr(
-        'We keep paperwork simple and private. Only two basic documents are mandatory to submit your profile for review.',
-        'कागज़ी प्रक्रिया बेहद सरल और गोपनीय है। समीक्षा के लिए केवल दो बुनियादी दस्तावेज़ अनिवार्य हैं।'
-      ),
-      bullets: [
-        tr('Mandatory: Government Photo ID & Current Address Proof', 'अनिवार्य: सरकारी फोटो आईडी और वर्तमान पता प्रमाण'),
-        tr('Optional (good to have): Nursing degree, Council & Police copy', 'वैकल्पिक: नर्सिंग डिग्री, काउंसिल और पुलिस कॉपी'),
-        tr('Files are encrypted and never shared publicly', 'आपके दस्तावेज़ सुरक्षित हैं और कभी सार्वजनिक नहीं होते'),
-      ],
-      cta: tr('View Document Checklist', 'दस्तावेज़ सूची देखें'),
-      href: '/documents-required',
-      image: CARE_HANDS_IMG,
-      alt: 'Indian home-care nurse gently checking blood pressure for an elderly woman',
-    },
-    {
-      num: '03',
-      shortTab: tr('Family Interview', 'परिवार इंटरव्यू'),
-      heading: tr('Meet the family before you say yes', 'ड्यूटी स्वीकार करने से पहले परिवार से मिलें'),
-      summary: tr(
-        'You are never pushed into a booking. Our coordinator arranges a calm introduction session so both sides feel comfortable.',
-        'आप पर कोई दबाव नहीं है। हमारी टीम परिवार के साथ एक परिचय सत्र तय करती है ताकि आप निश्चिंत होकर निर्णय लें।'
-      ),
-      bullets: [
-        tr('Review shift hours, locality, and care needs first', 'पहले शिफ्ट का समय, क्षेत्र और देखभाल की ज़रूरत जानें'),
-        tr('Guided family introduction managed by our Admin desk', 'एडमिन टीम द्वारा सुरक्षित परिवार परिचय'),
-        tr('Accept 2-day, weekly, monthly, or 1-year assignments', '2 दिन, साप्ताहिक, मासिक या 1 साल की ड्यूटी चुनें'),
-      ],
-      cta: tr('See Full Walkthrough', 'पूरी प्रक्रिया देखें'),
-      href: '/how-it-works',
-      image: FAMILY_INTRO_IMG,
-      alt: 'Indian nurse meeting a family warmly in their living room',
-    },
-    {
-      num: '04',
-      shortTab: tr('Get Verified', 'वेरिफाइड बनें'),
-      heading: tr('Earn trust with the optional Verified Badge', 'वैकल्पिक वेरिफाइड बैज से अधिक भरोसा पाएं'),
-      summary: tr(
-        'Once your profile is approved, you can optionally apply for practical skill verification to stand out to families.',
-        'प्रोफ़ाइल स्वीकृत होने के बाद आप वैकल्पिक वेरिफाइड बैज के लिए आवेदन कर परिवारों के बीच अलग पहचान बना सकती हैं।'
-      ),
-      bullets: [
-        tr('Completely optional — never required to join free', 'पूरी तरह वैकल्पिक — जुड़ने के लिए अनिवार्य नहीं'),
-        tr('Covers human clinical verification & practical assessment', 'क्लिनिकल सत्यापन और व्यावहारिक मूल्यांकन शामिल'),
-        tr('Manage daily tasks & vitals in your clean Care Workspace', 'दैनिक केयर टास्क और वाइटल्स आसान वर्कस्पेस में दर्ज करें'),
-      ],
-      cta: user ? tr('Open Verified Badge', 'वेरिफाइड बैज देखें') : tr('Sign In to Portal', 'पोर्टल में लॉगिन करें'),
-      href: user ? '/nurse/verified-badge' : '/login',
-      image: PORTRAIT_SMILE_IMG,
-      alt: 'Trusted Indian nurse smiling with an elderly woman at home',
-    },
-  ];
-
-  const specialties = [
-    {
-      id: 'elderly',
-      title: tr('Elderly Care', 'बुजुर्ग देखभाल'),
-      short: tr('Daily support & companionship', 'दैनिक सहायता और साथ'),
+      id: 'elderly-care',
+      title: 'Elderly Care',
+      short: 'Mobility & senior support',
       icon: HeartPulse,
-      tint: 'bg-[#F5EBE2]',
-      iconTint: 'bg-white text-[#9A4D33]',
-      shiftRange: tr('12-Hour Day / Night · Monthly · Live-In', '12-घंटे दिन/रात · मासिक · लिव-इन'),
-      docNote: tr('Photo ID & Address Proof mandatory; caregiving experience welcomed.', 'फोटो आईडी व पता अनिवार्य; देखभाल का अनुभव उपयोगी।'),
-      tasks: [
-        tr('Daily medication reminders & blood pressure checks', 'दैनिक दवाइयों की याद और बीपी जांच'),
-        tr('Walking support, hygiene assistance & meal routines', 'चलने-फिरने में सहारा, स्वच्छता और भोजन दिनचर्या'),
-        tr('Warm companionship & regular updates to family', 'स्नेहपूर्ण साथ और परिवार को नियमित जानकारी'),
-      ],
+      focus: 'Dignified daily assistance, mobility support, fall prevention, and gentle companionship.',
     },
     {
-      id: 'post-op',
-      title: tr('Post-Surgery', 'सर्जरी रिकवरी'),
-      short: tr('Safe healing at home', 'घर पर सुरक्षित रिकवरी'),
+      id: 'post-hospitalisation',
+      title: 'Post-Hospital Care',
+      short: 'Recovery after discharge',
       icon: Activity,
-      tint: 'bg-[#E4F1E7]',
-      iconTint: 'bg-white text-[#214C38]',
-      shiftRange: tr('2–14 Days Short Recovery · 12-Hour Shifts', '2–14 दिन रिकवरी · 12-घंटे शिफ्ट'),
-      docNote: tr('ANM / GNM / B.Sc. Nursing certificate strongly preferred.', 'ANM / GNM / B.Sc. नर्सिंग प्रमाण-पत्र बेहतर है।'),
-      tasks: [
-        tr('Surgical dressing checks & infection vigilance', 'सर्जरी ड्रेसिंग जांच और संक्रमण से बचाव'),
-        tr('Vitals tracking (BP, pulse, temperature, SpO2)', 'वाइटल्स ट्रैकिंग (बीपी, पल्स, तापमान, SpO2)'),
-        tr('Gentle mobility & doctor discharge-plan support', 'डॉक्टर के निर्देशानुसार रिकवरी और मोबिलिटी सहायता'),
-      ],
+      focus: 'Structured recovery monitoring following surgery or hospital discharge at home.',
     },
     {
-      id: 'mother-baby',
-      title: tr('Mother & Baby', 'माँ और शिशु'),
-      short: tr('Postnatal & newborn comfort', 'प्रसवोत्तर और नवजात देखभाल'),
-      icon: Baby,
-      tint: 'bg-[#F5E9EC]',
-      iconTint: 'bg-white text-[#8B3B52]',
-      shiftRange: tr('1 Week · 1 Month · 3-Month Postnatal Care', '1 सप्ताह · 1 महीना · 3 महीने की देखभाल'),
-      docNote: tr('Photo ID & Address mandatory; maternal / newborn experience helpful.', 'फोटो आईडी व पता अनिवार्य; माँ-शिशु अनुभव उपयोगी।'),
-      tasks: [
-        tr('Gentle newborn bathing, swaddling & sleep comfort', 'नवजात को स्नान, आराम और नींद की दिनचर्या'),
-        tr('Postnatal mother rest, hydration & recovery support', 'प्रसव के बाद माँ के आराम और रिकवरी में मदद'),
-        tr('Calm night-shift routines for new parents', 'नए माता-पिता के लिए शांत नाइट-शिफ्ट सहायता'),
-      ],
+      id: 'stroke-recovery',
+      title: 'Stroke Recovery',
+      short: 'Home rehab & mobility',
+      icon: UserCheck,
+      focus: 'Assisted walking, safe positioning, feeding routines, and therapy follow-through.',
     },
     {
-      id: 'icu',
-      title: tr('ICU at Home', 'होम ICU केयर'),
-      short: tr('High-skill clinical nursing', 'उच्च-कौशल क्लिनिकल केयर'),
-      icon: Stethoscope,
-      tint: 'bg-[#E7EFEA]',
-      iconTint: 'bg-white text-[#1E4B3B]',
-      shiftRange: tr('12-Hour Rotations · 24-Hour Skilled Coverage', '12-घंटे रोटेशन · 24-घंटे विशेषज्ञ केयर'),
-      docNote: tr('Verified nursing qualification & clinical competency review required.', 'सत्यापित नर्सिंग योग्यता और क्लिनिकल समीक्षा आवश्यक।'),
-      tasks: [
-        tr('Oxygen therapy, nebulisation & continuous SpO2 checks', 'ऑक्सीजन थेरेपी, नेबुलाइज़ेशन और SpO2 निगरानी'),
-        tr('PEG / Ryles tube feeding & catheter hygiene protocols', 'PEG / राइल्स ट्यूब फीडिंग और कैथेटर देखभाल'),
-        tr('Structured vital logs & timely escalation to Admin desk', 'सटीक वाइटल लॉग और समय पर सूचना'),
-      ],
+      id: 'critical-care',
+      title: 'Critical Care',
+      short: 'High-dependency shifts',
+      icon: ShieldCheck,
+      focus: 'Continuous observation, oxygen vigilance, and structured clinical care charting.',
     },
     {
-      id: 'long-term',
-      title: tr('Long-Term Care', 'लंबी देखभाल'),
-      short: tr('Bedridden & stroke recovery', 'बेडरिडन और स्ट्रोक रिकवरी'),
+      id: 'tracheostomy',
+      title: 'Tracheostomy Care',
+      short: 'Airway & suction care',
+      icon: Wind,
+      focus: 'Airway hygiene, stoma care, and calm safety readiness under clinical care plans.',
+    },
+    {
+      id: 'ryles-tube',
+      title: 'Feeding Support',
+      short: 'Ryles tube & nutrition',
+      icon: ClipboardCheck,
+      focus: 'Safe positioning, scheduled enteral feeds, hydration tracking, and hygiene care.',
+    },
+    {
+      id: 'wound-care',
+      title: 'Wound Care',
+      short: 'Clean dressing routines',
+      icon: Bandage,
+      focus: 'Aseptic dressing support and daily skin-healing observation at home.',
+    },
+    {
+      id: 'long-term-care',
+      title: 'Long-Term Care',
+      short: 'Day, night & live-in',
       icon: Home,
-      tint: 'bg-[#F3EFE6]',
-      iconTint: 'bg-white text-[#5D4C36]',
-      shiftRange: tr('1 Month · 6 Months · 1 Year Assignments', '1 महीना · 6 महीने · 1 साल की ड्यूटी'),
-      docNote: tr('Steady assignments with Admin support throughout the care plan.', 'पूरी अवधि के दौरान एडमिन टीम का निरंतर सहयोग।'),
-      tasks: [
-        tr('Repositioning, sponge baths & pressure-sore prevention', 'करवट बदलना, स्पंज बाथ और बेड-सोर से बचाव'),
-        tr('Physiotherapy & swallow-therapy daily exercises', 'फिजियोथेरेपी और दैनिक व्यायाम में सहायता'),
-        tr('Consistent daily task checklist inside the Nurse Portal', 'नर्स पोर्टल में सरल दैनिक टास्क चेकलिस्ट'),
-      ],
+      focus: 'Ongoing homecare routines with clear schedules and continuous coordinator support.',
     },
   ];
 
+  const learningPillars = [
+    { icon: HeartPulse, label: 'Homecare Basics' },
+    { icon: ShieldCheck, label: 'Infection Hygiene' },
+    { icon: Activity, label: 'Patient Safety' },
+    { icon: ClipboardCheck, label: 'Shift Handover' },
+  ];
+
+  const verifyStages = [
+    {
+      step: '01',
+      label: 'Free Profile Review',
+      sub: 'Basic profile + 2 ID docs',
+      icon: Smartphone,
+    },
+    {
+      step: '02',
+      label: 'Skill & Credential Check',
+      sub: 'Match specialised shifts',
+      icon: Stethoscope,
+    },
+    {
+      step: '03',
+      label: 'Optional Verified Badge',
+      sub:
+        typeof badgeFee === 'number'
+          ? `Optional assessment · ₹${badgeFee} (Inclusive of 18% GST)`
+          : 'Stand out with extra trust · ₹500 (Incl. 18% GST)',
+      icon: Award,
+    },
+  ];
+
+  // Crisp, Short FAQs (Essential Questions, 1–2 Short Sentences Each)
   const faqs = [
     {
-      q: tr('Is nurse registration on Maruti Dreamkits really free?', 'क्या मारुति ड्रीमकिट्स पर नर्स पंजीकरण सच में निःशुल्क है?'),
-      a: tr(
-        'Yes. Creating your account, building your profile, uploading documents, and applying for suitable home-care opportunities is completely free for nurses.',
-        'हाँ। खाता बनाना, प्रोफ़ाइल भरना, दस्तावेज़ अपलोड करना और उपयुक्त होम-केयर अवसरों के लिए आवेदन करना पूरी तरह निःशुल्क है।'
-      ),
+      q: 'Who can join Maruti Dreamkits?',
+      a: 'Qualified nurses (ANM, GNM, B.Sc., M.Sc. Nursing) and experienced homecare caregivers—both men and women—can register.',
     },
     {
-      q: tr('Which documents do I must have to get started?', 'शुरू करने के लिए कौन से दस्तावेज़ अनिवार्य हैं?'),
-      a: tr(
-        'Only two documents are mandatory: a Government Photo ID (such as Aadhaar, PAN, Voter ID, or Passport) and Current Address Proof. Nursing certificates, council registration, and police clearance are helpful and optional to begin.',
-        'केवल दो दस्तावेज़ अनिवार्य हैं: सरकारी फोटो आईडी (आधार, पैन, वोटर आईडी या पासपोर्ट) और वर्तमान पते का प्रमाण। नर्सिंग प्रमाण-पत्र, काउंसिल पंजीकरण और पुलिस सत्यापन वैकल्पिक हैं।'
-      ),
+      q: 'Is registration free?',
+      a: `Yes, signing up, building your profile, and profile approval are completely free.${
+        typeof freeMonthlyLimit === 'number' && freeMonthlyLimit > 0
+          ? ` Approved nurses can apply to up to ${freeMonthlyLimit} duties per month on the Free plan.`
+          : ''
+      }`,
     },
     {
-      q: tr('Will I get to meet the family before accepting a duty?', 'क्या ड्यूटी स्वीकार करने से पहले मैं परिवार से मिल सकती हूँ?'),
-      a: tr(
-        'Yes. Every assignment goes through Maruti Dreamkits Admin coordination and a guided family introduction session so you know the shift timings, care routine, and comfort level before confirming.',
-        'हाँ। हर ड्यूटी से पहले हमारी एडमिन टीम परिवार के साथ एक परिचय इंटरव्यू तय करती है ताकि आप शिफ्ट और देखभाल की जानकारी समझकर ही हाँ कहें।'
-      ),
+      q: 'Which documents do I need to start?',
+      a:
+        mandatoryDocLabels.length > 0
+          ? `Only ${mandatoryDocLabels.join(' and ')} are needed to begin. Nursing certificates and experience letters can be added anytime.`
+          : 'Only Government Photo ID and Current Address Proof are needed to begin. Nursing certificates can be added anytime.',
     },
     {
-      q: tr('How long are the home-care assignments?', 'होम-केयर ड्यूटी कितने दिनों की होती है?'),
-      a: tr(
-        'You choose what fits your schedule — from short 2–3 day and 1-week post-surgery shifts to monthly or 1-year ongoing care duties.',
-        'आप अपनी सुविधा के अनुसार चुन सकती हैं — 2–3 दिन या 1 सप्ताह की छोटी रिकवरी शिफ्ट से लेकर मासिक या 1 साल की लंबी ड्यूटी तक।'
-      ),
+      q: 'How do I get homecare duties?',
+      a: 'Once your profile is approved, browse nearby opportunities inside the app, apply in one tap, and our team coordinates your confirmed assignment.',
     },
+    ...(ENABLE_EXTRAS
+      ? [
+          {
+            q: 'How does DreamCare Rewards work?',
+            a: 'Earn points through completed duties, short 5-minute learning guides, and nurse referrals—recognised every two months inside your portal.',
+          },
+        ]
+      : []),
     {
-      q: tr('Are my personal ID documents safe and private?', 'क्या मेरे व्यक्तिगत दस्तावेज़ सुरक्षित और गोपनीय रहेंगे?'),
-      a: tr(
-        'Yes. Uploaded files are kept in private authenticated storage, never posted publicly, and accessed only by you and authorised Maruti Dreamkits verification staff with full audit logging.',
-        'हाँ। आपके दस्तावेज़ पूरी तरह निजी और सुरक्षित स्टोरेज में रहते हैं, कभी सार्वजनिक नहीं किए जाते और केवल अधिकृत सत्यापन टीम द्वारा ही देखे जाते हैं।'
-      ),
+      q: 'How are Nurse Pro Plan and Verified Badge fees priced?',
+      a: 'Nurse Pro Plan (₹299/month, SAC 998314) and the optional Verified Badge assessment (₹500, SAC 998519) are inclusive of 18% GST with downloadable Rule 46 CGST tax invoices.',
     },
   ];
-
-  const activeJourney = journeySteps[activeStepIdx];
-  const activeSpecialty = specialties.find((s) => s.id === activeSpecialtyId) || specialties[0];
-  const chosenCareObj = careOptions.find((c) => c.id === selectedCare) || careOptions[0];
-  const chosenShiftObj = shiftOptions.find((s) => s.id === selectedShift) || shiftOptions[0];
-  const chosenDocsObj = docOptions.find((d) => d.id === selectedDocs) || docOptions[0];
-
-  const scrollToFitFinder = () => {
-    document.getElementById('nurse-fit-finder')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
 
   return (
     <PublicShell>
       {/* =====================================================================
-          1. HERTILITY-INSPIRED WARM EDITORIAL HERO (Unified Desktop & Mobile)
+          SECTION A: VISUAL HERO — INSTANT CLARITY IN 3 SECONDS
       ===================================================================== */}
-      <section className="border-b border-[#E8E2D7] bg-[#FBF9F5]">
-        <div className="mx-auto max-w-7xl px-4 pt-8 pb-10 sm:px-6 lg:px-8 lg:pt-14 lg:pb-16">
-          <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-12">
-            {/* Editorial Copy Column */}
-            <div className="flex flex-col justify-center lg:col-span-6">
-              <p className="text-sm font-semibold text-[#C96B4B]">
-                {tr('Maruti Dreamkits · Home Nursing Portal', 'मारुति ड्रीमकिट्स · होम नर्सिंग पोर्टल')}
+      <section className="border-b border-[#DCE6DE] bg-[#F8F7F1]">
+        <div className="mx-auto max-w-7xl px-4 pt-8 pb-12 sm:px-6 lg:px-8 lg:pt-12 lg:pb-16">
+          <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12 lg:gap-10">
+            {/* Concise Punchy Left Column */}
+            <motion.div
+              initial={reduced ? false : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+              className="flex flex-col justify-center lg:col-span-6"
+            >
+              <p className="text-sm font-bold text-[#214C38]">
+                {tr('Maruti Dreamkits · Homecare Nurse Network', 'मारुति ड्रीमकिट्स · होमकेयर नर्स नेटवर्क')}
               </p>
 
-              <h1 className="mt-3 font-editorial text-[34px] font-semibold leading-[1.12] text-[#232B26] sm:text-5xl lg:text-[54px] [text-wrap:balance]">
-                {tr(
-                  'Home nursing work, built around your life.',
-                  'आपकी सुविधा और सम्मान के साथ होम नर्सिंग काम।'
-                )}
+              <h1 className="mt-3 font-editorial text-[34px] font-semibold leading-[1.1] text-[#29332D] sm:text-5xl lg:text-[52px] [text-wrap:balance]">
+                Better Homecare Shifts. Real Support. Real Rewards.
               </h1>
 
-              <p className="mt-4 max-w-xl text-[16px] leading-[1.65] text-[#4C5A52] sm:text-[17px]">
-                {tr(
-                  'Register free in 2 minutes. Meet Indian families in a guided interview before you accept, and choose 2-day, weekly, or long-term care duties near you.',
-                  '2 मिनट में निःशुल्क जुड़ें। बुकिंग से पहले परिवार से इंटरव्यू में मिलें और अपने शहर में 2 दिन, साप्ताहिक या लंबी होम-केयर ड्यूटी चुनें।'
-                )}
+              <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-[#4C5D53] sm:text-lg">
+                One free nurse profile to discover matched duties, grow your skills, and get recognised.
               </p>
 
-              {/* Single Primary CTA + Calm Interactive Jump Link */}
-              <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+              {/* Primary + Secondary CTAs */}
+              <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <Link
-                  href={portalHref}
+                  href={registerOrPortalHref}
                   className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#214C38] px-7 text-[15px] font-bold text-white transition-all hover:bg-[#193A2B] active:scale-[0.98]"
                 >
-                  {user
-                    ? tr('Open My Portal', 'मेरा पोर्टल खोलें')
-                    : tr('Join as a Nurse — Free', 'नर्स के रूप में जुड़ें — निःशुल्क')}
+                  {user ? 'Open My Nurse Portal' : 'Register Free as a Nurse'}
                   <ArrowRight className="h-4 w-4" />
                 </Link>
 
                 <button
                   type="button"
-                  onClick={scrollToFitFinder}
-                  className="inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#D8D0C3] bg-white px-6 text-[15px] font-semibold text-[#232B26] transition-colors hover:bg-[#F3EDE4] cursor-pointer"
+                  onClick={() => scrollToSection('how-it-works')}
+                  className="inline-flex h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#8EAA91] bg-white px-6 text-[15px] font-semibold text-[#214C38] transition-colors hover:bg-[#E4F1E7] cursor-pointer"
                 >
-                  {tr('Take 30-second Fit Check', '30-सेकंड फिट जांच करें')}
-                  <ChevronDown className="h-4 w-4 text-[#214C38]" />
+                  See How It Works
+                  <ChevronDown className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Clean unboxed inline trust markers (Zero-Pill Discipline) */}
-              <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] font-medium text-[#5A665F]">
-                <span>{tr('Free for nurses', 'नर्सों के लिए निःशुल्क')}</span>
-                <span aria-hidden="true">·</span>
-                <span>{tr('Only Photo ID & Address mandatory', 'केवल आईडी और पता अनिवार्य')}</span>
-                <span aria-hidden="true">·</span>
-                <span>{tr('Admin-guided family interviews', 'गाइडेड परिवार इंटरव्यू')}</span>
+              {/* Visual 4-Icon Quick Pillars */}
+              <div className="mt-8 grid grid-cols-2 gap-3 border-t border-[#DCE6DE] pt-6 sm:grid-cols-4">
+                {[
+                  { icon: BriefcaseMedical, label: 'Nearby Shifts' },
+                  { icon: ShieldCheck, label: 'Verified Profile' },
+                  { icon: Headphones, label: 'Team Support' },
+                  ...(ENABLE_EXTRAS
+                    ? [{ icon: Gift, label: 'Rewards' }]
+                    : [{ icon: ClipboardCheck, label: 'Safety Screened' }]),
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div key={item.label} className="flex items-center gap-2.5">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E4F1E7] text-[#214C38]">
+                        <Icon className="h-4.5 w-4.5" />
+                      </span>
+                      <span className="text-xs font-bold leading-tight text-[#29332D]">{item.label}</span>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
+            </motion.div>
 
-            {/* Warm Editorial Portrait Column */}
-            <div className="lg:col-span-6">
-              <div className="relative h-full overflow-hidden rounded-[28px] border border-[#E6E0D6] bg-[#F3EDE4]">
-                <EditorialPhoto
-                  src={HERO_NURSE_IMG}
-                  alt="Confident Indian nurse smiling warmly in a sunlit living room"
-                  className="h-[280px] w-full object-cover object-center sm:h-[380px] lg:h-full lg:min-h-[430px]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 4 Thumb-Friendly Editorial Quick Action Tiles (Full-width row below Hero split) */}
-          <div className="mt-8 grid grid-cols-2 gap-3.5 lg:mt-11 lg:grid-cols-4 lg:gap-5">
-            <Link
-              href={portalHref}
-              className="group flex flex-col justify-between rounded-[22px] bg-[#E4F1E7] p-4 transition-transform hover:-translate-y-0.5 active:scale-[0.98] sm:p-5"
+            {/* Right: Animated Male & Female Nurse Visual Showcase */}
+            <motion.div
+              initial={reduced ? false : { opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+              className="lg:col-span-6"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[#214C38]">
-                  <UserPlus className="h-5 w-5" />
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#214C38] transition-transform group-hover:translate-x-0.5" />
-              </div>
-              <div className="mt-4">
-                <h2 className="text-[15px] font-bold text-[#232B26] sm:text-base">
-                  {user ? tr('My Nurse Portal', 'मेरा पोर्टल') : tr('Join Free', 'निःशुल्क जुड़ें')}
-                </h2>
-                <p className="mt-1 text-[13px] leading-snug text-[#4C5A52]">
-                  {user ? tr('Check status & duties', 'स्टेटस और ड्यूटी देखें') : tr('2-minute mobile OTP', '2 मिनट में OTP साइन-अप')}
-                </p>
-              </div>
-            </Link>
-
-            <Link
-              href="/documents-required"
-              className="group flex flex-col justify-between rounded-[22px] bg-[#F5EBE2] p-4 transition-transform hover:-translate-y-0.5 active:scale-[0.98] sm:p-5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[#9A4D33]">
-                  <FileText className="h-5 w-5" />
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#9A4D33] transition-transform group-hover:translate-x-0.5" />
-              </div>
-              <div className="mt-4">
-                <h2 className="text-[15px] font-bold text-[#232B26] sm:text-base">
-                  {tr('2 Basic Docs', '2 ज़रूरी दस्तावेज़')}
-                </h2>
-                <p className="mt-1 text-[13px] leading-snug text-[#4C5A52]">
-                  {tr('Only Photo ID & Address', 'केवल फोटो आईडी और पता')}
-                </p>
-              </div>
-            </Link>
-
-            <Link
-              href="/how-it-works"
-              className="group flex flex-col justify-between rounded-[22px] bg-[#F3EFE6] p-4 transition-transform hover:-translate-y-0.5 active:scale-[0.98] sm:p-5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[#214C38]">
-                  <Compass className="h-5 w-5" />
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#214C38] transition-transform group-hover:translate-x-0.5" />
-              </div>
-              <div className="mt-4">
-                <h2 className="text-[15px] font-bold text-[#232B26] sm:text-base">
-                  {tr('How It Works', 'आसान प्रक्रिया')}
-                </h2>
-                <p className="mt-1 text-[13px] leading-snug text-[#4C5A52]">
-                  {tr('5 calm, clear steps', '5 सरल और स्पष्ट चरण')}
-                </p>
-              </div>
-            </Link>
-
-            <Link
-              href={user ? '/nurse/verified-badge' : '/login'}
-              className="group flex flex-col justify-between rounded-[22px] bg-[#F5E9EC] p-4 transition-transform hover:-translate-y-0.5 active:scale-[0.98] sm:p-5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[#8B3B52]">
-                  <ShieldCheck className="h-5 w-5" />
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#8B3B52] transition-transform group-hover:translate-x-0.5" />
-              </div>
-              <div className="mt-4">
-                <h2 className="text-[15px] font-bold text-[#232B26] sm:text-base">
-                  {tr('Get Verified', 'वेरिफाइड बनें')}
-                </h2>
-                <p className="mt-1 text-[13px] leading-snug text-[#4C5A52]">
-                  {tr('Optional badge for trust', 'परिवारों के भरोसे के लिए')}
-                </p>
-              </div>
-            </Link>
+              <HeroVisualShowcase />
+            </motion.div>
           </div>
         </div>
       </section>
 
       {/* =====================================================================
-          2. INTERACTIVE 30-SECOND NURSE FIT FINDER (Hertility Signature Quiz)
+          SECTION B: MORE THAN JUST FINDING YOUR NEXT DUTY (PHOTO-LED GRID)
       ===================================================================== */}
-      <section id="nurse-fit-finder" className="bg-[#F4EFE6] py-14 sm:py-18">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="text-sm font-semibold text-[#C96B4B]">
-              {tr('Interactive Nurse Fit Check', 'इंटरैक्टिव नर्स फिट जांच')}
-            </p>
-            <h2 className="mt-2 font-editorial text-3xl font-semibold text-[#232B26] sm:text-4xl [text-wrap:balance]">
-              {tr('See how quickly you can start working', 'जानें आप कितनी जल्दी काम शुरू कर सकती हैं')}
-            </h2>
-            <p className="mt-2.5 text-[15px] leading-relaxed text-[#4C5A52]">
-              {tr(
-                'Answer 3 quick taps below — no sign-up needed. We will show your best home-care path right away.',
-                'नीचे 3 आसान सवालों पर टैप करें — बिना लॉगिन के तुरंत अपना उपयुक्त होम-केयर रास्ता देखें।'
-              )}
-            </p>
-          </div>
-
-          <div className="mt-8 rounded-[28px] border border-[#E4DED3] bg-white p-5 sm:p-8 lg:p-10">
-            {/* Step Progress Header */}
-            <div className="flex items-center justify-between gap-4 border-b border-[#EFEAE0] pb-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[#214C38]">
-                <span className="font-mono tabular-nums">
-                  {quizStep < 3 ? `0${quizStep + 1} / 03` : tr('Ready', 'तैयार')}
-                </span>
-                <span aria-hidden="true" className="text-[#C6BFB3]">·</span>
-                <span className="text-[#4C5A52]">
-                  {quizStep === 0 && tr('Care Preference', 'देखभाल श्रेणी')}
-                  {quizStep === 1 && tr('Shift & Duration', 'शिफ्ट और अवधि')}
-                  {quizStep === 2 && tr('Documents Ready', 'उपलब्ध दस्तावेज़')}
-                  {quizStep === 3 && tr('Your Personalised Path', 'आपका व्यक्तिगत सुझाव')}
-                </span>
-              </div>
-
-              {quizStep > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setQuizStep((prev) => (prev > 0 ? ((prev - 1) as 0 | 1 | 2) : 0))}
-                  className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-[#4C5A52] hover:text-[#214C38] cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  {tr('Back', 'पीछे')}
-                </button>
-              )}
-            </div>
-
-            {/* Smooth Progress Track */}
-            <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[#F3EDE4]">
-              <motion.div
-                className="h-full rounded-full bg-[#214C38]"
-                animate={{ width: `${((quizStep + 1) / 4) * 100}%` }}
-                transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              />
-            </div>
-
-            {/* Step 1: Care Area */}
-            {quizStep === 0 && (
-              <motion.div
-                key="quiz-step-0"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                className="mt-6"
-              >
-                <h3 className="font-editorial text-xl font-semibold text-[#232B26] sm:text-2xl">
-                  {tr('1. Which type of home care do you enjoy most?', '1. आप किस तरह की होम देखभाल पसंद करती हैं?')}
-                </h3>
-                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {careOptions.map((opt) => {
-                    const Icon = opt.icon;
-                    const active = selectedCare === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCare(opt.id);
-                          setQuizStep(1);
-                        }}
-                        className={`flex min-h-[72px] items-start gap-3.5 rounded-2xl border p-4 text-left transition-all cursor-pointer active:scale-[0.99] ${
-                          active
-                            ? 'border-[#214C38] bg-[#E4F1E7]/60'
-                            : 'border-[#E6E0D6] bg-[#FBF9F5] hover:border-[#214C38]/50 hover:bg-white'
-                        }`}
-                      >
-                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-[#214C38] border border-[#E6E0D6]">
-                          <Icon className="h-5 w-5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[15px] font-bold text-[#232B26]">{opt.label}</p>
-                          <p className="mt-0.5 text-[13px] leading-snug text-[#4C5A52]">{opt.hint}</p>
-                        </div>
-                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-[#8B968F]" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Step 2: Shift Duration */}
-            {quizStep === 1 && (
-              <motion.div
-                key="quiz-step-1"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                className="mt-6"
-              >
-                <h3 className="font-editorial text-xl font-semibold text-[#232B26] sm:text-2xl">
-                  {tr('2. Which shift style fits your routine?', '2. कौन-सी शिफ्ट आपके समय के अनुकूल है?')}
-                </h3>
-                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {shiftOptions.map((opt) => {
-                    const active = selectedShift === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedShift(opt.id);
-                          setQuizStep(2);
-                        }}
-                        className={`flex min-h-[72px] items-start justify-between gap-3 rounded-2xl border p-4 text-left transition-all cursor-pointer active:scale-[0.99] ${
-                          active
-                            ? 'border-[#214C38] bg-[#E4F1E7]/60'
-                            : 'border-[#E6E0D6] bg-[#FBF9F5] hover:border-[#214C38]/50 hover:bg-white'
-                        }`}
-                      >
-                        <div>
-                          <p className="text-[15px] font-bold text-[#232B26]">{opt.label}</p>
-                          <p className="mt-0.5 text-[13px] leading-snug text-[#4C5A52]">{opt.hint}</p>
-                        </div>
-                        <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-[#8B968F]" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Step 3: Documents */}
-            {quizStep === 2 && (
-              <motion.div
-                key="quiz-step-2"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                className="mt-6"
-              >
-                <h3 className="font-editorial text-xl font-semibold text-[#232B26] sm:text-2xl">
-                  {tr('3. Which documents do you have ready today?', '3. आज आपके पास कौन से दस्तावेज़ तैयार हैं?')}
-                </h3>
-                <div className="mt-5 space-y-3">
-                  {docOptions.map((opt) => {
-                    const active = selectedDocs === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedDocs(opt.id);
-                          setQuizStep(3);
-                        }}
-                        className={`flex min-h-[68px] w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-all cursor-pointer active:scale-[0.99] ${
-                          active
-                            ? 'border-[#214C38] bg-[#E4F1E7]/60'
-                            : 'border-[#E6E0D6] bg-[#FBF9F5] hover:border-[#214C38]/50 hover:bg-white'
-                        }`}
-                      >
-                        <div>
-                          <p className="text-[15px] font-bold text-[#232B26]">{opt.label}</p>
-                          <p className="mt-0.5 text-[13px] leading-snug text-[#4C5A52]">{opt.hint}</p>
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-[#8B968F]" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Step 4: Instant Personalised Result */}
-            {quizStep === 3 && (
-              <motion.div
-                key="quiz-step-3"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22 }}
-                className="mt-6 space-y-5"
-              >
-                <div className="rounded-2xl bg-[#E4F1E7] p-5 sm:p-6">
-                  <p className="text-sm font-bold text-[#214C38]">
-                    {tr('Good news — you are ready to register today', 'अच्छी खबर — आप आज ही पंजीकरण शुरू कर सकती हैं')}
-                  </p>
-                  <h3 className="mt-1.5 font-editorial text-2xl font-semibold text-[#232B26]">
-                    {chosenCareObj.label} · {chosenShiftObj.label}
-                  </h3>
-                  <p className="mt-2 text-[15px] leading-relaxed text-[#38473F]">
-                    {selectedDocs === 'basic'
-                      ? tr(
-                          'With Photo ID & Address Proof, you can complete registration right now and qualify for verified everyday care opportunities. You can upload nursing certificates anytime later.',
-                          'फोटो आईडी और पते के प्रमाण के साथ आप अभी पंजीकरण पूरा कर सकती हैं। आप नर्सिंग प्रमाण-पत्र बाद में भी जोड़ सकती हैं।'
-                        )
-                      : tr(
-                          'Your credentials will help our clinical review team match you faster with skilled recovery and specialised home-care duties in your city.',
-                          'आपके नर्सिंग दस्तावेज़ हमारी क्लिनिकल टीम को आपके शहर में बेहतर और विशेष होम-केयर अवसरों से जोड़ने में मदद करेंगे।'
-                        )}
-                  </p>
-
-                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-[#CBE0D0] pt-4 text-[13px] font-semibold text-[#214C38]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Check className="h-4 w-4" />
-                      {tr('Free 2-minute OTP signup', 'निःशुल्क 2-मिनट OTP साइन-अप')}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <Check className="h-4 w-4" />
-                      {chosenDocsObj.label}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <Check className="h-4 w-4" />
-                      {tr('Meet family before accepting', 'स्वीकार करने से पहले इंटरव्यू')}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <Link
-                    href={portalHref}
-                    className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#214C38] px-7 text-[15px] font-bold text-white transition-colors hover:bg-[#193A2B]"
-                  >
-                    {user ? tr('Go to My Nurse Dashboard', 'मेरे नर्स डैशबोर्ड पर जाएं') : tr('Start Free Nurse Profile', 'निःशुल्क नर्स प्रोफ़ाइल बनाएं')}
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-
-                  <button
-                    type="button"
-                    onClick={() => setQuizStep(0)}
-                    className="inline-flex h-11 items-center justify-center gap-1.5 text-sm font-semibold text-[#4C5A52] hover:text-[#214C38] cursor-pointer"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    {tr('Check another preference', 'दूसरी पसंद जांचें')}
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* =====================================================================
-          3. EDITORIAL STEP-BY-STEP JOURNEY (Interactive Chapters)
-      ===================================================================== */}
-      <section className="bg-[#FBF9F5] py-14 sm:py-20">
+      <section id="nurse-benefits" className="bg-white py-14 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
             <div className="max-w-2xl">
-              <p className="text-sm font-semibold text-[#C96B4B]">
-                {tr('How It Works', 'कैसे काम करता है')}
-              </p>
-              <h2 className="mt-2 font-editorial text-3xl font-semibold text-[#232B26] sm:text-4xl [text-wrap:balance]">
-                {tr('Four calm steps from sign-up to home care', 'पंजीकरण से पहली होम ड्यूटी तक 4 सरल चरण')}
+              <p className="text-sm font-bold text-[#214C38]">Why Nurses Choose Us</p>
+              <h2 className="mt-1 font-editorial text-3xl font-semibold text-[#29332D] sm:text-4xl [text-wrap:balance]">
+                More Than Just Finding Your Next Duty.
               </h2>
             </div>
-            <Link
-              href="/how-it-works"
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#214C38] underline-offset-4 hover:underline"
-            >
-              {tr('Open interactive walkthrough', 'इंटरैक्टिव प्रक्रिया देखें')}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <p className="text-sm font-medium text-[#4C5D53]">Tap any card to explore</p>
           </div>
 
-          {/* Interactive Step Tabs (Scrollable on Mobile, 4-Col Row on Desktop) */}
-          <div className="no-scrollbar -mx-4 mt-7 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-4 md:px-0">
-            {journeySteps.map((step, idx) => {
-              const active = activeStepIdx === idx;
+          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {visualBenefits.map((item, idx) => {
+              const Icon = item.icon;
               return (
-                <button
-                  key={step.num}
+                <motion.button
+                  key={item.id}
                   type="button"
-                  onClick={() => setActiveStepIdx(idx)}
-                  className={`flex min-h-[54px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer ${
-                    active
-                      ? 'border-[#214C38] bg-[#214C38] text-white'
-                      : 'border-[#E6E0D6] bg-white text-[#232B26] hover:border-[#214C38]/40'
-                  }`}
+                  onClick={() => setSelectedBenefit(item)}
+                  initial={reduced ? false : { opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={{ duration: 0.38, delay: idx * 0.05 }}
+                  whileHover={reduced ? undefined : { y: -4 }}
+                  className="group flex flex-col overflow-hidden rounded-[24px] border border-[#DCE6DE] bg-[#F8F7F1] text-left transition-colors hover:border-[#214C38]/40 hover:bg-white cursor-pointer"
                 >
-                  <span
-                    className={`font-mono text-xs font-bold tabular-nums ${
-                      active ? 'text-[#B8DAC0]' : 'text-[#C96B4B]'
-                    }`}
-                  >
-                    {step.num}.
-                  </span>
-                  <span className="text-sm font-bold">{step.shortTab}</span>
-                </button>
+                  {/* Real Male & Female Nurse Action Photo */}
+                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#E4F1E7]">
+                    <SafePhoto
+                      src={item.photo}
+                      alt={item.alt}
+                      className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <span className="absolute bottom-3 left-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#214C38] text-white shadow-sm">
+                      <Icon className="h-6 w-6" />
+                    </span>
+                  </div>
+
+                  {/* Ultra-Clean Minimal Caption */}
+                  <div className="flex flex-1 items-center justify-between gap-3 p-5">
+                    <div>
+                      <h3 className="text-base font-bold text-[#29332D]">{item.title}</h3>
+                      <p className="mt-0.5 text-sm text-[#4C5D53]">{item.tagline}</p>
+                    </div>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E4F1E7] text-[#214C38] transition-transform group-hover:translate-x-0.5 group-hover:bg-[#214C38] group-hover:text-white">
+                      <ArrowRight className="h-4 w-4" />
+                    </span>
+                  </div>
+                </motion.button>
               );
             })}
           </div>
-
-          {/* Active Editorial Chapter Split */}
-          <motion.div
-            key={activeJourney.num}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            className="mt-6 grid grid-cols-1 items-stretch gap-6 rounded-[28px] border border-[#E6E0D6] bg-white p-5 sm:p-8 lg:grid-cols-12 lg:gap-10"
-          >
-            <div className="flex flex-col justify-between lg:col-span-6">
-              <div>
-                <p className="font-mono text-xs font-bold text-[#C96B4B] tabular-nums">
-                  {tr(`Step ${activeJourney.num}`, `चरण ${activeJourney.num}`)}
-                </p>
-                <h3 className="mt-2 font-editorial text-2xl font-semibold text-[#232B26] sm:text-3xl [text-wrap:balance]">
-                  {activeJourney.heading}
-                </h3>
-                <p className="mt-3 text-[15px] leading-[1.65] text-[#4C5A52]">
-                  {activeJourney.summary}
-                </p>
-
-                <ul className="mt-5 space-y-3 border-t border-[#F0EAE0] pt-5">
-                  {activeJourney.bullets.map((b) => (
-                    <li key={b} className="flex items-start gap-3 text-[15px] leading-snug text-[#232B26]">
-                      <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#214C38]" />
-                      <span>{b}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="mt-7">
-                <Link
-                  href={activeJourney.href}
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-[#214C38] px-6 text-sm font-bold text-white transition-colors hover:bg-[#193A2B]"
-                >
-                  {activeJourney.cta}
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </div>
-            </div>
-
-            <div className="overflow-hidden rounded-[20px] bg-[#F3EDE4] lg:col-span-6">
-              <EditorialPhoto
-                src={activeJourney.image}
-                alt={activeJourney.alt}
-                className="h-[240px] w-full object-cover sm:h-[320px] lg:h-full lg:min-h-[340px]"
-              />
-            </div>
-          </motion.div>
         </div>
       </section>
 
       {/* =====================================================================
-          4. INTERACTIVE CARE SPECIALTIES EXPLORER (Clean, Readable, Scannable)
+          SECTION C: GRAPHICAL INFOGRAPHIC — TRADITIONAL vs MARUTI DREAMKITS
       ===================================================================== */}
-      <section id="specialties" className="border-y border-[#E8E2D7] bg-white py-14 sm:py-20">
+      <section className="border-y border-[#DCE6DE] bg-[#F8F7F1] py-14 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div className="max-w-2xl">
-              <p className="text-sm font-semibold text-[#C96B4B]">
-                {tr('Care Specialties', 'देखभाल श्रेणियां')}
-              </p>
-              <h2 className="mt-2 font-editorial text-3xl font-semibold text-[#232B26] sm:text-4xl [text-wrap:balance]">
-                {tr('Choose care work that matches your skills', 'अपने कौशल के अनुसार देखभाल कार्य चुनें')}
+          <OldVsNewInfographic />
+        </div>
+      </section>
+
+      {/* =====================================================================
+          SECTION D: GRAPHICAL 4-STEP JOURNEY ROADMAP
+      ===================================================================== */}
+      <section id="how-it-works" className="bg-white py-14 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <FourStepJourneyInfographic
+            registerHref={registerOrPortalHref}
+            isLoggedIn={Boolean(user)}
+          />
+        </div>
+      </section>
+
+      {/* =====================================================================
+          SECTION E: CARE SPECIALTIES — CLEAN ICONIC TILES (NO ELIGIBILITY NOTE)
+      ===================================================================== */}
+      <section id="opportunities" className="border-y border-[#DCE6DE] bg-[#F8F7F1] py-14 sm:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
+            <div>
+              <p className="text-sm font-bold text-[#214C38]">Care Specialties</p>
+              <h2 className="mt-1 font-editorial text-3xl font-semibold text-[#29332D] sm:text-4xl [text-wrap:balance]">
+                Find Work That Matches Your Skills.
               </h2>
             </div>
             <Link
               href="/homecare-services"
               className="inline-flex items-center gap-1.5 text-sm font-bold text-[#214C38] underline-offset-4 hover:underline"
             >
-              {tr('View all 10 care services', 'सभी 10 देखभाल सेवाएं देखें')}
+              All specialties
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          {/* Interactive Specialty Selector Buttons */}
-          <div className="no-scrollbar -mx-4 mt-7 flex gap-2.5 overflow-x-auto px-4 pb-1 lg:mx-0 lg:grid lg:grid-cols-5 lg:px-0">
-            {specialties.map((item) => {
-              const Icon = item.icon;
-              const active = activeSpecialtyId === item.id;
+          <div className="mt-8 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            {specialties.map((spec, idx) => {
+              const Icon = spec.icon;
               return (
-                <button
-                  key={item.id}
+                <motion.button
+                  key={spec.id}
                   type="button"
-                  onClick={() => setActiveSpecialtyId(item.id)}
-                  className={`flex min-w-[155px] shrink-0 flex-col justify-between rounded-2xl border p-4 text-left transition-all cursor-pointer lg:min-w-0 ${
-                    active
-                      ? `border-[#214C38] ${item.tint}`
-                      : 'border-[#EAE4DA] bg-[#FBF9F5] hover:border-[#C6BFB3]'
-                  }`}
+                  onClick={() => setSelectedSpecialty(spec)}
+                  initial={reduced ? false : { opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={{ duration: 0.3, delay: idx * 0.03 }}
+                  whileHover={reduced ? undefined : { y: -2 }}
+                  className="group flex items-center gap-4 rounded-2xl border border-[#DCE6DE] bg-white p-4 text-left transition-colors hover:border-[#214C38]/50 hover:bg-[#E4F1E7]/40 cursor-pointer"
                 >
-                  <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${item.iconTint}`}>
-                    <Icon className="h-5 w-5" />
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#E4F1E7] text-[#214C38] transition-colors group-hover:bg-[#214C38] group-hover:text-white">
+                    <Icon className="h-6 w-6" />
                   </span>
-                  <div className="mt-3.5">
-                    <p className="text-[15px] font-bold text-[#232B26]">{item.title}</p>
-                    <p className="mt-0.5 text-xs text-[#4C5A52]">{item.short}</p>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-[15px] font-bold text-[#29332D]">{spec.title}</h3>
+                    <p className="mt-0.5 text-xs text-[#4C5D53]">{spec.short}</p>
                   </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Selected Specialty Plain-Language Detail Panel */}
-          <motion.div
-            key={activeSpecialty.id}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-            className={`mt-6 rounded-[26px] ${activeSpecialty.tint} p-6 sm:p-8`}
-          >
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
-              <div className="lg:col-span-7">
-                <h3 className="font-editorial text-2xl font-semibold text-[#232B26]">
-                  {activeSpecialty.title}
-                </h3>
-                <p className="mt-1.5 text-sm font-semibold text-[#214C38]">
-                  {activeSpecialty.shiftRange}
-                </p>
-
-                <ul className="mt-4 space-y-2.5">
-                  {activeSpecialty.tasks.map((t) => (
-                    <li key={t} className="flex items-start gap-2.5 text-[15px] leading-snug text-[#232B26]">
-                      <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[#214C38]" />
-                      <span>{t}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="flex flex-col justify-between rounded-2xl bg-white p-5 lg:col-span-5">
-                <div>
-                  <p className="text-xs font-bold text-[#C96B4B]">
-                    {tr('Eligibility & Documents', 'पात्रता और दस्तावेज़')}
-                  </p>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#4C5A52]">
-                    {activeSpecialty.docNote}
-                  </p>
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  <Link
-                    href={portalHref}
-                    className="inline-flex h-11 items-center gap-2 rounded-full bg-[#214C38] px-5 text-sm font-bold text-white hover:bg-[#193A2B]"
-                  >
-                    {user ? tr('Browse Duties', 'ड्यूटी देखें') : tr('Apply as a Nurse', 'नर्स के रूप में जुड़ें')}
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                  <Link
-                    href="/homecare-services#care-enquiry"
-                    className="inline-flex h-11 items-center text-sm font-semibold text-[#214C38] underline-offset-4 hover:underline"
-                  >
-                    {tr('Need this care for family?', 'परिवार के लिए चाहिए?')}
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Compact Flexible Shift Rhythm Strip */}
-          <div className="mt-8 grid grid-cols-1 gap-4 border-t border-[#EFEAE0] pt-8 sm:grid-cols-3">
-            {[
-              {
-                icon: Clock,
-                title: tr('2 to 3 Days', '2 से 3 दिन'),
-                desc: tr('Short relief shifts when families need quick support.', 'जब परिवार को कुछ दिनों की त्वरित मदद चाहिए।'),
-              },
-              {
-                icon: CalendarClock,
-                title: tr('1 Week to 1 Month', '1 सप्ताह से 1 महीना'),
-                desc: tr('Structured hospital discharge & recovery care plans.', 'अस्पताल से छुट्टी के बाद सुरक्षित रिकवरी केयर।'),
-              },
-              {
-                icon: Handshake,
-                title: tr('Long-Term · Up to 1 Year', 'लंबी अवधि · 1 साल तक'),
-                desc: tr('Steady monthly home assignments with ongoing Admin support.', 'एडमिन सहयोग के साथ स्थिर मासिक असाइनमेंट।'),
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.title} className="flex items-start gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#F4EFE6] text-[#214C38]">
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <p className="text-[15px] font-bold text-[#232B26]">{item.title}</p>
-                    <p className="mt-0.5 text-sm leading-relaxed text-[#4C5A52]">{item.desc}</p>
-                  </div>
-                </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#8EAA91] transition-transform group-hover:translate-x-0.5 group-hover:text-[#214C38]" />
+                </motion.button>
               );
             })}
           </div>
@@ -1018,33 +537,147 @@ export function WelcomePage() {
       </section>
 
       {/* =====================================================================
-          5. INTERACTIVE NURSE FAQ ACCORDION (Clear, Reassuring Answers)
+          SECTION F: VERIFICATION PATH (+ PHASE 7 REWARDS/LEARNING WHEN ENABLED)
       ===================================================================== */}
-      <section className="bg-[#FBF9F5] py-14 sm:py-20">
+      <section id="rewards-learning" className="bg-white py-14 sm:py-20">
+        <div className="mx-auto max-w-7xl space-y-12 px-4 sm:px-6 lg:px-8">
+          {ENABLE_EXTRAS && (
+            <DreamCareRewardsShowcase
+              isNurseLoggedIn={Boolean(user && !isStaff)}
+              onOpenRewardsInfo={() => setActiveInfoModal('rewards')}
+            />
+          )}
+
+          {/* Compact Visual Learn & Verify Strip */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Learning Visual Card (Phase 7) */}
+            {ENABLE_EXTRAS && (
+              <div className="flex flex-col justify-between rounded-[26px] border border-[#DCE6DE] bg-[#F8F7F1] p-6 sm:p-7 lg:col-span-6">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#214C38]">
+                    <BookOpen className="h-4 w-4" />
+                    <span>5-Minute Learning Guides</span>
+                  </div>
+                  <h3 className="mt-2 font-editorial text-2xl font-semibold text-[#29332D] sm:text-3xl">
+                    Keep Learning on Mobile.
+                  </h3>
+                  <p className="mt-1.5 text-sm text-[#4C5D53]">
+                    Quick practical refreshers built for busy homecare nurses.
+                  </p>
+
+                  <div className="mt-5 grid grid-cols-2 gap-3">
+                    {learningPillars.map((pillar) => {
+                      const Icon = pillar.icon;
+                      return (
+                        <div
+                          key={pillar.label}
+                          className="flex items-center gap-3 rounded-2xl border border-[#DCE6DE] bg-white p-3.5"
+                        >
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E4F1E7] text-[#214C38]">
+                            <Icon className="h-5 w-5" />
+                          </span>
+                          <span className="text-xs font-bold text-[#29332D]">{pillar.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-5 flex items-center justify-between border-t border-[#DCE6DE] pt-4 text-xs font-bold text-[#214C38]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4" />
+                    Track completed guides in your dashboard
+                  </span>
+                  <Link href={user ? '/nurse/learning' : '/register'} className="inline-flex items-center gap-1 hover:underline">
+                    Start <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            {/* 3-Stage Visual Trust / Verification Card */}
+            <div
+              className={`flex flex-col justify-between rounded-[26px] border border-[#DCE6DE] bg-[#E4F1E7]/65 p-6 sm:p-7 ${
+                ENABLE_EXTRAS ? 'lg:col-span-6' : 'lg:col-span-12'
+              }`}
+            >
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold text-[#214C38]">
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Simple Verification Path</span>
+                </div>
+                <h3 className="mt-2 font-editorial text-2xl font-semibold text-[#29332D] sm:text-3xl">
+                  Stand Out With a Verified Profile.
+                </h3>
+
+                <div className="mt-5 space-y-3">
+                  {verifyStages.map((stage) => {
+                    const Icon = stage.icon;
+                    return (
+                      <div
+                        key={stage.step}
+                        className="flex items-center gap-3.5 rounded-2xl border border-[#DCE6DE] bg-white p-3.5"
+                      >
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#214C38] font-mono text-xs font-bold text-white tabular-nums">
+                          {stage.step}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-[#29332D]">{stage.label}</p>
+                          <p className="text-xs text-[#4C5D53]">{stage.sub}</p>
+                        </div>
+                        <Icon className="h-5 w-5 shrink-0 text-[#214C38]" />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#CFE0D3] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveInfoModal('verification')}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#214C38] hover:underline cursor-pointer"
+                >
+                  Understand Verification
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <Link
+                  href="/documents-required"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#4C5D53] hover:text-[#214C38]"
+                >
+                  Documents Checklist
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =====================================================================
+          SECTION K: QUICK ANSWERS (6 COMPACT FAQS)
+      ===================================================================== */}
+      <section id="faq" className="border-t border-[#DCE6DE] bg-[#F8F7F1] py-14 sm:py-16">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <div className="text-center">
-            <p className="text-sm font-semibold text-[#C96B4B]">
-              {tr('Common Questions', 'सामान्य प्रश्न')}
-            </p>
-            <h2 className="mt-2 font-editorial text-3xl font-semibold text-[#232B26] sm:text-4xl [text-wrap:balance]">
-              {tr('Clear answers for nurses, with zero fine print', 'नर्सों के लिए सीधे और स्पष्ट जवाब')}
+            <p className="text-sm font-bold text-[#214C38]">Quick Answers</p>
+            <h2 className="mt-1 font-editorial text-3xl font-semibold text-[#29332D] sm:text-4xl [text-wrap:balance]">
+              Common Questions.
             </h2>
           </div>
 
-          <div className="mt-8 divide-y divide-[#E4DED3] rounded-[24px] border border-[#E6E0D6] bg-white px-5 sm:px-7">
+          <div className="mt-7 divide-y divide-[#DCE6DE] rounded-2xl border border-[#DCE6DE] bg-white px-5 sm:px-7">
             {faqs.map((item, idx) => {
               const open = openFaqIdx === idx;
               return (
-                <div key={item.q} className="py-4 sm:py-5">
+                <div key={item.q} className="py-3.5">
                   <button
                     type="button"
                     onClick={() => setOpenFaqIdx(open ? null : idx)}
                     aria-expanded={open}
                     className="flex min-h-[44px] w-full items-center justify-between gap-4 text-left cursor-pointer"
                   >
-                    <span className="text-[15px] font-bold leading-snug text-[#232B26] sm:text-base">
-                      {item.q}
-                    </span>
+                    <span className="text-[15px] font-bold leading-snug text-[#29332D]">{item.q}</span>
                     <ChevronDown
                       className={`h-5 w-5 shrink-0 text-[#214C38] transition-transform duration-200 ${
                         open ? 'rotate-180' : ''
@@ -1052,14 +685,7 @@ export function WelcomePage() {
                     />
                   </button>
                   {open && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18 }}
-                      className="mt-2.5 pr-8 text-[15px] leading-[1.65] text-[#4C5A52]"
-                    >
-                      {item.a}
-                    </motion.p>
+                    <p className="mt-2 pr-6 text-sm leading-relaxed text-[#4C5D53]">{item.a}</p>
                   )}
                 </div>
               );
@@ -1069,57 +695,220 @@ export function WelcomePage() {
       </section>
 
       {/* =====================================================================
-          6. WARM FOREST GREEN FAMILY & MAIN WEBSITE BAND (marutidreamkits.com)
+          SECTION L: BOLD VISUAL FINAL CTA + QUIET FAMILY REDIRECT
       ===================================================================== */}
-      <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8 lg:pb-20">
-        <div className="grid grid-cols-1 items-center gap-8 overflow-hidden rounded-[30px] bg-[#214C38] p-6 text-white sm:p-10 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
-            <p className="text-sm font-semibold text-[#B8DAC0]">
-              {tr('For Families · marutidreamkits.com', 'परिवारों के लिए · marutidreamkits.com')}
-            </p>
-            <h2 className="font-editorial text-3xl font-semibold leading-tight text-white sm:text-4xl [text-wrap:balance]">
-              {tr('Looking for a verified nurse for your loved one?', 'क्या आप अपने परिवार के लिए सत्यापित नर्स खोज रहे हैं?')}
-            </h2>
-            <p className="max-w-xl text-[15px] leading-[1.65] text-[#E4F1E7]">
-              {tr(
-                'Submit a confidential care enquiry here or visit our main Maruti Dreamkits website to explore home nursing, elderly care, and recovery support across India.',
-                'यहाँ गोपनीय देखभाल अनुरोध भेजें या हमारी मुख्य वेबसाइट marutidreamkits.com पर जाकर घर के लिए विश्वसनीय नर्स बुक करें।'
-              )}
-            </p>
-            <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
-              <a
-                href="https://marutidreamkits.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#214C38] transition-colors hover:bg-[#F4EFE6]"
-              >
-                {tr('Visit marutidreamkits.com', 'marutidreamkits.com पर जाएं')}
-                <ExternalLink className="h-4 w-4" />
-              </a>
-              <Link
-                href="/homecare-services#care-enquiry"
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-white/35 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/10"
-              >
-                {tr('Submit Confidential Care Enquiry', 'गोपनीय देखभाल अनुरोध भेजें')}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+      <section className="bg-white px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-7xl space-y-5">
+          <div className="grid grid-cols-1 items-center gap-8 overflow-hidden rounded-[28px] bg-[#214C38] p-7 text-white sm:p-10 lg:grid-cols-12 lg:p-12">
+            <div className="space-y-4 lg:col-span-7">
+              <p className="text-sm font-bold text-[#E4F1E7]">Ready When You Are</p>
+              <h2 className="font-editorial text-3xl font-semibold leading-tight text-white sm:text-4xl [text-wrap:balance]">
+                Your Next Nursing Opportunity Starts Here.
+              </h2>
+              <p className="max-w-lg text-[15px] text-[#E4F1E7]">
+                Join male and female nurses building organised, rewarding homecare careers with Maruti Dreamkits.
+              </p>
+              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <Link
+                  href={registerOrPortalHref}
+                  className="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white px-7 text-sm font-bold text-[#214C38] transition-colors hover:bg-[#E4F1E7]"
+                >
+                  {user ? 'Open My Portal' : 'Register Now — Free'}
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                {!user && (
+                  <Link
+                    href="/login"
+                    className="inline-flex h-12 items-center justify-center whitespace-nowrap rounded-full border border-white/40 px-6 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                  >
+                    Already Registered? Login
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5">
+              <div className="overflow-hidden rounded-[20px] border border-white/15 bg-[#193A2B]">
+                <SafePhoto
+                  src={IMG_TEAM_TABLET}
+                  alt="Indian male and female homecare nurses smiling and planning shifts together"
+                  className="aspect-[16/10] w-full object-cover"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <div className="overflow-hidden rounded-[22px] border border-white/15 bg-[#193A2B]">
-              <EditorialPhoto
-                src={FAMILY_INTRO_IMG}
-                alt="Indian family warmly meeting a home-care nurse at home"
-                className="aspect-[4/3] w-full object-cover"
-              />
-            </div>
+          {/* Quiet Audience Redirect for Families Seeking Homecare */}
+          <div className="flex flex-col items-start justify-between gap-2 rounded-2xl border border-[#DCE6DE] bg-[#F8F7F1] px-5 py-3.5 text-xs text-[#4C5D53] sm:flex-row sm:items-center">
+            <span>
+              <strong className="text-[#29332D]">Looking for homecare for your family?</strong> This portal is for
+              nurses. Visit our main website for family homecare bookings.
+            </span>
+            <a
+              href="https://marutidreamkits.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 font-bold text-[#214C38] underline-offset-4 hover:underline"
+            >
+              marutidreamkits.com
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
           </div>
         </div>
       </section>
+
+      {/* =====================================================================
+          INTERACTIVE DETAIL SHEETS (ZERO CLUTTER ON MAIN PAGE)
+      ===================================================================== */}
+      <ModalSheet
+        open={Boolean(selectedBenefit)}
+        onClose={() => setSelectedBenefit(null)}
+        title={selectedBenefit?.title || ''}
+        subtitle={selectedBenefit?.tagline}
+      >
+        {selectedBenefit && (
+          <div className="space-y-4">
+            <div className="overflow-hidden rounded-2xl border border-[#DCE6DE]">
+              <SafePhoto
+                src={selectedBenefit.photo}
+                alt={selectedBenefit.alt}
+                className="aspect-[16/9] w-full object-cover object-top"
+              />
+            </div>
+            <ul className="space-y-2.5">
+              {selectedBenefit.details.map((d) => (
+                <li key={d} className="flex items-start gap-2.5 text-sm leading-relaxed text-[#29332D]">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#214C38]" />
+                  <span>{d}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end border-t border-[#E4F1E7] pt-3">
+              <Link
+                href={selectedBenefit.ctaHref}
+                onClick={() => setSelectedBenefit(null)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#214C38] px-5 text-xs font-bold text-white hover:bg-[#193A2B]"
+              >
+                {selectedBenefit.ctaLabel}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        )}
+      </ModalSheet>
+
+      <ModalSheet
+        open={Boolean(selectedSpecialty)}
+        onClose={() => setSelectedSpecialty(null)}
+        title={selectedSpecialty?.title || ''}
+        subtitle={selectedSpecialty?.short}
+      >
+        {selectedSpecialty && (
+          <div className="space-y-4 text-sm text-[#4C5D53]">
+            <div className="rounded-xl border border-[#DCE6DE] bg-[#F8F7F1] p-4">
+              <p className="text-xs font-bold text-[#214C38]">What This Care Includes</p>
+              <p className="mt-1 text-sm leading-relaxed text-[#29332D]">{selectedSpecialty.focus}</p>
+            </div>
+            <div className="flex justify-end">
+              <Link
+                href={registerOrPortalHref}
+                onClick={() => setSelectedSpecialty(null)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#214C38] px-5 text-xs font-bold text-white hover:bg-[#193A2B]"
+              >
+                {user ? 'Open Portal' : 'Register as a Nurse'}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        )}
+      </ModalSheet>
+
+      <ModalSheet
+        open={activeInfoModal === 'rewards'}
+        onClose={() => setActiveInfoModal(null)}
+        title="DreamCare Rewards"
+        subtitle="How your points grow every two months."
+      >
+        <div className="space-y-4 text-sm text-[#4C5D53]">
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            {[
+              'Completed Duties',
+              '5-Min Learning Guides',
+              'Verified Nurse Referrals',
+              'Care Excellence',
+            ].map((item) => (
+              <div
+                key={item}
+                className="flex items-center gap-2 rounded-xl border border-[#DCE6DE] bg-[#F8F7F1] p-3 font-bold text-[#29332D]"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#214C38]" />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs leading-relaxed text-[#4C5D53]">
+            Register free to unlock your personal DreamCare Rewards tracker, referral code, and bi-monthly recognition
+            milestones inside your Nurse Dashboard.
+          </p>
+          <div className="flex justify-end">
+            <Link
+              href={registerOrPortalHref}
+              onClick={() => setActiveInfoModal(null)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#214C38] px-5 text-xs font-bold text-white hover:bg-[#193A2B]"
+            >
+              Register to Join
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
+
+      <ModalSheet
+        open={activeInfoModal === 'verification'}
+        onClose={() => setActiveInfoModal(null)}
+        title="How Nurse Verification Works"
+        subtitle="Three clear stages—always transparent."
+      >
+        <div className="space-y-3 text-xs leading-relaxed text-[#4C5D53]">
+          <div className="rounded-xl border border-[#DCE6DE] bg-[#F8F7F1] p-3.5">
+            <p className="font-bold text-[#29332D]">1. Basic Profile Review (Free)</p>
+            <p className="mt-1">Upload Photo ID &amp; Address Proof, add your skills, and complete a quick safety check.</p>
+          </div>
+          <div className="rounded-xl border border-[#DCE6DE] bg-[#F8F7F1] p-3.5">
+            <p className="font-bold text-[#29332D]">2. Skill &amp; Credential Verification</p>
+            <p className="mt-1">Add nursing certificates or experience letters to unlock specialised clinical shifts.</p>
+          </div>
+          <div className="rounded-xl border border-[#DCE6DE] bg-[#E4F1E7]/60 p-3.5">
+            <p className="font-bold text-[#214C38]">
+              3. Optional Verified Badge{typeof badgeFee === 'number' ? ` (₹${badgeFee})` : ''}
+            </p>
+            <p className="mt-1 text-[#29332D]">
+              Optional original-document check and readiness assessment to stand out with families.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <Link
+              href="/documents-required"
+              onClick={() => setActiveInfoModal(null)}
+              className="inline-flex h-10 items-center rounded-full border border-[#DCE6DE] bg-white px-4 text-xs font-semibold text-[#214C38]"
+            >
+              Documents Checklist
+            </Link>
+            <Link
+              href={registerOrPortalHref}
+              onClick={() => setActiveInfoModal(null)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#214C38] px-5 text-xs font-bold text-white hover:bg-[#193A2B]"
+            >
+              Register Free
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
     </PublicShell>
   );
 }
+
 
 export function HowItWorksPage() {
   const { tr } = useLanguage();

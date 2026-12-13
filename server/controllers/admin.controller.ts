@@ -3,6 +3,7 @@ import { type ApplicationStatus, type ProfileStatus } from '../config/constants'
 import { db, runInTransaction } from '../db/connection';
 import type { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { addAuditLog, addNotification } from '../services/audit.service';
+import { ensureNurseReferralCode } from './network.controller';
 import { createConfirmedAssignmentFromOffer } from '../services/assignment.service';
 import { getAdminDashboardData } from '../services/dashboard.service';
 import {
@@ -432,6 +433,12 @@ export const decideProfileStatus = asyncHandler(async (req: AuthenticatedRequest
         `UPDATE badge_applications SET
           badge_status = 'Available', updated_at = datetime('now')
          WHERE user_id = ? AND badge_status = 'Not Available'`
+      ).run(nurseId);
+      ensureNurseReferralCode(nurseId);
+      db.prepare(
+        `UPDATE nurse_referrals
+         SET eligibility_status = 'Pending Review', updated_at = datetime('now')
+         WHERE referred_user_id = ? AND eligibility_status = 'Pending Profile'`
       ).run(nurseId);
     } else if (status === 'Suspended') {
       db.prepare(

@@ -36,6 +36,8 @@ export const registerNurse = asyncHandler(async (req, res: Response) => {
     mobile,
     password,
     consentOptionalComms,
+    referralCode,
+    recruitmentSource,
   } = parseOrThrow(registerSchema, req.body);
 
   const existing = db.prepare('SELECT id FROM users WHERE email = ? OR mobile = ?').get(email, mobile);
@@ -47,10 +49,30 @@ export const registerNurse = asyncHandler(async (req, res: Response) => {
     );
   }
 
+  const cleanRefCode = String(referralCode || '').trim().toUpperCase();
+  let matchedReferrer: { user_id: number; email: string; mobile: string } | null = null;
+  if (cleanRefCode) {
+    const refRow = db
+      .prepare(
+        `SELECT p.user_id, u.email, u.mobile
+         FROM nurse_profiles p
+         JOIN users u ON u.id = p.user_id
+         WHERE UPPER(COALESCE(p.referral_code, '')) = ? AND p.application_status = 'Approved' AND u.is_active = 1`
+      )
+      .get(cleanRefCode) as { user_id: number; email: string; mobile: string } | undefined;
+    if (refRow && refRow.email.toLowerCase() !== email.toLowerCase() && refRow.mobile !== mobile) {
+      matchedReferrer = refRow;
+    }
+  }
+
+  const finalSource = matchedReferrer
+    ? 'Nurse Referral'
+    : recruitmentSource || 'Direct Portal';
+
   const { userId, devOtpPreview } = runInTransaction(() => {
     const info = db
       .prepare(
-        "INSERT INTO users (role, full_name, email, mobile, password_hash, is_verified_otp, is_active) VALUES ('nurse', ?, ?, ?, ?, 0, 1)"
+        "INSERT INTO users (role, full_name, email, mobile, password_hash, is_verified_otp, is_active, last_active_at) VALUES ('nurse', ?, ?, ?, ?, 0, 1, datetime('now'))"
       )
       .run(fullName, email, mobile, hashPasswordSync(password));
 
@@ -59,8 +81,11 @@ export const registerNurse = asyncHandler(async (req, res: Response) => {
     const pvRef = generateCode('MDK-PV', 5);
 
     db.prepare(
-      "INSERT INTO nurse_profiles (user_id, application_id, application_status, verification_status) VALUES (?, ?, 'Draft', 'Not Started')"
-    ).run(newUserId, appId);
+      `INSERT INTO nurse_profiles (
+        user_id, application_id, application_status, verification_status,
+        recruitment_source, referred_by_code, availability_status
+      ) VALUES (?, ?, 'Draft', 'Not Started', ?, ?, 'Temporarily Unavailable')`
+    ).run(newUserId, appId, finalSource, matchedReferrer ? cleanRefCode : '');
     db.prepare(
       "INSERT INTO police_verifications (user_id, reference_id, status, verification_status) VALUES (?, ?, 'Not Started', 'Not Started')"
     ).run(newUserId, pvRef);
@@ -68,6 +93,22 @@ export const registerNurse = asyncHandler(async (req, res: Response) => {
     db.prepare(
       "INSERT OR IGNORE INTO nurse_subscriptions (user_id, plan_code, status, notes) VALUES (?, 'free', 'Active', 'Default Nurse Free entitlement')"
     ).run(newUserId);
+
+    if (matchedReferrer) {
+      db.prepare(
+        `INSERT OR IGNORE INTO nurse_referrals (
+          referrer_user_id, referred_user_id, referral_code, eligibility_status, reward_status
+        ) VALUES (?, ?, ?, 'Pending Profile', 'Not Issued')`
+      ).run(matchedReferrer.user_id, newUserId, cleanRefCode);
+
+      addNotification(
+        matchedReferrer.user_id,
+        'New Nurse Signed Up with Your Referral Code',
+        `${fullName} registered using your referral code (${cleanRefCode}). Eligibility will be reviewed by Admin once their profile is approved.`,
+        'info',
+        '/nurse/referrals'
+      );
+    }
 
     // Record separate, granular DPDP consents with policy version & timestamp
     const ua = req.headers['user-agent'];

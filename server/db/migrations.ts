@@ -2074,6 +2074,663 @@ const MIGRATIONS: MigrationRecord[] = [
       }
     },
   },
+  {
+    id: '010_phase7_network_availability_rewards_learning_reliability',
+    description:
+      'Add Phase 7 Nurse Availability fields, Nurse CRM notes/follow-ups, DreamCare Rewards rules/cycles/ledger, Referral tracking, Nurse Learning Centre modules/completions, Targeted Engagement announcements, and Duty Reliability & Dispute records',
+    run: () => {
+      db.pragma('foreign_keys = OFF');
+      try {
+        const tx = db.transaction(() => {
+          // 1. Track last_active_at on users for 30/60-day inactivity monitoring
+          addColumnIfMissing('users', 'last_active_at', 'TEXT DEFAULT NULL');
+          db.exec("UPDATE users SET last_active_at = COALESCE(last_login_at, created_at) WHERE last_active_at IS NULL;");
+
+          // 2. Extend nurse_profiles with dedicated Availability Manager & Network CRM fields
+          addColumnIfMissing('nurse_profiles', 'availability_status', "TEXT NOT NULL DEFAULT 'Temporarily Unavailable'");
+          addColumnIfMissing('nurse_profiles', 'availability_updated_at', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('nurse_profiles', 'preferred_localities_json', "TEXT NOT NULL DEFAULT '[]'");
+          addColumnIfMissing('nurse_profiles', 'preferred_travel_area', "TEXT DEFAULT ''");
+          addColumnIfMissing('nurse_profiles', 'shift_timing_pref', "TEXT DEFAULT 'Day'");
+          addColumnIfMissing('nurse_profiles', 'duty_hours_pref', "TEXT DEFAULT '12-Hour'");
+          addColumnIfMissing('nurse_profiles', 'work_arrangement_pref', "TEXT DEFAULT 'Both'");
+          addColumnIfMissing('nurse_profiles', 'engagement_term_pref', "TEXT DEFAULT 'Both'");
+          addColumnIfMissing('nurse_profiles', 'earliest_joining_date', "TEXT DEFAULT ''");
+          addColumnIfMissing('nurse_profiles', 'recruitment_source', "TEXT DEFAULT 'Direct Portal'");
+          addColumnIfMissing('nurse_profiles', 'referral_code', 'TEXT DEFAULT NULL');
+          addColumnIfMissing('nurse_profiles', 'referred_by_code', "TEXT DEFAULT ''");
+
+          // 3. Create Phase 7 normalized tables
+          db.exec(`
+            CREATE TABLE IF NOT EXISTS nurse_crm_notes (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              nurse_user_id INTEGER NOT NULL,
+              author_id INTEGER DEFAULT NULL,
+              author_name TEXT NOT NULL DEFAULT 'Admin',
+              note_type TEXT NOT NULL DEFAULT 'Internal Note',
+              note TEXT NOT NULL,
+              follow_up_date TEXT DEFAULT '',
+              follow_up_status TEXT NOT NULL DEFAULT 'Open'
+                CHECK(follow_up_status IN ('Open', 'Completed', 'Cancelled')),
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (nurse_user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS reward_cycles (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              cycle_code TEXT NOT NULL UNIQUE,
+              title TEXT NOT NULL,
+              start_date TEXT NOT NULL,
+              end_date TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'Active'
+                CHECK(status IN ('Draft', 'Active', 'Under Review', 'Published', 'Closed')),
+              redemption_terms TEXT NOT NULL DEFAULT 'Points recognize professional participation and verified contributions. Eligibility, cycle recognition, and redemption terms are configurable and subject to Admin verification. No automatic cash payout is guaranteed.',
+              published_at TEXT DEFAULT NULL,
+              published_by INTEGER DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (published_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS reward_rules (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              category TEXT NOT NULL UNIQUE,
+              title TEXT NOT NULL,
+              description TEXT NOT NULL,
+              default_points INTEGER NOT NULL DEFAULT 50,
+              eligibility_criteria TEXT NOT NULL DEFAULT '',
+              is_active INTEGER NOT NULL DEFAULT 1,
+              updated_by INTEGER DEFAULT NULL,
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS reward_ledger (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              nurse_user_id INTEGER NOT NULL,
+              cycle_id INTEGER DEFAULT NULL,
+              category TEXT NOT NULL,
+              activity_ref TEXT NOT NULL DEFAULT '',
+              title TEXT NOT NULL,
+              points INTEGER NOT NULL DEFAULT 0,
+              reward_value_note TEXT DEFAULT '',
+              approval_status TEXT NOT NULL DEFAULT 'Pending Review'
+                CHECK(approval_status IN ('Pending Review', 'Approved', 'Rejected', 'Fulfilled')),
+              admin_remarks TEXT DEFAULT '',
+              reviewed_by INTEGER DEFAULT NULL,
+              reviewed_at TEXT DEFAULT NULL,
+              fulfilment_status TEXT NOT NULL DEFAULT 'Pending'
+                CHECK(fulfilment_status IN ('Not Applicable', 'Pending', 'Fulfilled')),
+              fulfilment_reference TEXT DEFAULT '',
+              fulfilled_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (nurse_user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (cycle_id) REFERENCES reward_cycles(id) ON DELETE SET NULL,
+              FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS nurse_referrals (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              referrer_user_id INTEGER NOT NULL,
+              referred_user_id INTEGER NOT NULL UNIQUE,
+              referral_code TEXT NOT NULL,
+              eligibility_status TEXT NOT NULL DEFAULT 'Pending Profile'
+                CHECK(eligibility_status IN ('Pending Profile', 'Pending Review', 'Eligible', 'Ineligible', 'Duplicate Blocked')),
+              reward_status TEXT NOT NULL DEFAULT 'Not Issued'
+                CHECK(reward_status IN ('Not Issued', 'Pending Approval', 'Approved', 'Rejected', 'Fulfilled')),
+              reward_ledger_id INTEGER DEFAULT NULL,
+              admin_remarks TEXT DEFAULT '',
+              reviewed_by INTEGER DEFAULT NULL,
+              reviewed_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (referrer_user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (referred_user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (reward_ledger_id) REFERENCES reward_ledger(id) ON DELETE SET NULL,
+              FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS learning_modules (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              slug TEXT NOT NULL UNIQUE,
+              category TEXT NOT NULL,
+              title TEXT NOT NULL,
+              summary TEXT NOT NULL,
+              duration_mins INTEGER NOT NULL DEFAULT 8,
+              content_sections_json TEXT NOT NULL DEFAULT '[]',
+              quiz_questions_json TEXT NOT NULL DEFAULT '[]',
+              pass_score INTEGER NOT NULL DEFAULT 70,
+              points_eligible INTEGER NOT NULL DEFAULT 25,
+              is_published INTEGER NOT NULL DEFAULT 1,
+              created_by INTEGER DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS learning_completions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              module_id INTEGER NOT NULL,
+              nurse_user_id INTEGER NOT NULL,
+              score_percent INTEGER NOT NULL DEFAULT 0,
+              passed INTEGER NOT NULL DEFAULT 0,
+              answers_json TEXT NOT NULL DEFAULT '{}',
+              attempts INTEGER NOT NULL DEFAULT 1,
+              completed_at TEXT DEFAULT NULL,
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              UNIQUE(module_id, nurse_user_id),
+              FOREIGN KEY (module_id) REFERENCES learning_modules(id) ON DELETE CASCADE,
+              FOREIGN KEY (nurse_user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS targeted_announcements (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL,
+              message TEXT NOT NULL,
+              announcement_type TEXT NOT NULL DEFAULT 'Announcement',
+              audience_filter_json TEXT NOT NULL DEFAULT '{}',
+              recipient_count INTEGER NOT NULL DEFAULT 0,
+              skipped_opt_out_count INTEGER NOT NULL DEFAULT 0,
+              link TEXT DEFAULT '/nurse/notifications',
+              respect_preferences INTEGER NOT NULL DEFAULT 1,
+              created_by INTEGER DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS duty_reliability_records (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              assignment_id INTEGER NOT NULL UNIQUE,
+              nurse_user_id INTEGER NOT NULL,
+              duty_accepted_on_time TEXT NOT NULL DEFAULT 'Yes'
+                CHECK(duty_accepted_on_time IN ('Yes', 'Late', 'Not Recorded')),
+              attendance_status TEXT NOT NULL DEFAULT 'Punctual'
+                CHECK(attendance_status IN ('Punctual', 'Minor Delay', 'Unplanned Absence', 'Not Recorded')),
+              completion_status TEXT NOT NULL DEFAULT 'In Progress'
+                CHECK(completion_status IN ('Completed Smoothly', 'Completed with Notes', 'Early Exit', 'In Progress')),
+              handover_status TEXT NOT NULL DEFAULT 'Not Recorded'
+                CHECK(handover_status IN ('Proper Handover', 'Delayed Handover', 'Pending', 'Not Recorded')),
+              incidents_count INTEGER NOT NULL DEFAULT 0,
+              incident_notes TEXT DEFAULT '',
+              verified_family_feedback TEXT DEFAULT '',
+              family_feedback_verified INTEGER NOT NULL DEFAULT 0,
+              admin_review_status TEXT NOT NULL DEFAULT 'Pending Review'
+                CHECK(admin_review_status IN ('Pending Review', 'Verified', 'Under Dispute Review', 'Corrected')),
+              admin_remarks TEXT DEFAULT '',
+              dispute_status TEXT NOT NULL DEFAULT 'None'
+                CHECK(dispute_status IN ('None', 'Disputed', 'Resolved - Updated', 'Resolved - Upheld')),
+              dispute_reason TEXT DEFAULT '',
+              dispute_submitted_at TEXT DEFAULT NULL,
+              dispute_resolution_notes TEXT DEFAULT '',
+              reviewed_by INTEGER DEFAULT NULL,
+              reviewed_at TEXT DEFAULT NULL,
+              created_at TEXT NOT NULL DEFAULT (datetime('now')),
+              updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+              FOREIGN KEY (assignment_id) REFERENCES assignments(id) ON DELETE CASCADE,
+              FOREIGN KEY (nurse_user_id) REFERENCES users(id) ON DELETE CASCADE,
+              FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_profiles_avail_status ON nurse_profiles(availability_status);
+            CREATE INDEX IF NOT EXISTS idx_profiles_ref_code ON nurse_profiles(referral_code);
+            CREATE INDEX IF NOT EXISTS idx_crm_notes_nurse ON nurse_crm_notes(nurse_user_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_reward_ledger_nurse ON reward_ledger(nurse_user_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_reward_ledger_cycle ON reward_ledger(cycle_id, approval_status);
+            CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON nurse_referrals(referrer_user_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_learning_comp_nurse ON learning_completions(nurse_user_id, passed);
+            CREATE INDEX IF NOT EXISTS idx_reliability_nurse ON duty_reliability_records(nurse_user_id, admin_review_status);
+          `);
+
+          // 4. Backfill referral codes & realistic availability for existing nurse profiles (without auto-marking all approved nurses available)
+          const existingNurses = db
+            .prepare(
+              `SELECT p.user_id, p.application_status, p.locality, p.city, p.referral_code, p.availability_updated_at, u.full_name, u.email
+               FROM nurse_profiles p
+               JOIN users u ON u.id = p.user_id
+               WHERE u.role = 'nurse'`
+            )
+            .all() as any[];
+
+          for (const n of existingNurses) {
+            if (n.application_status === 'Approved' && !n.referral_code) {
+              const firstNameClean = String(n.full_name || 'RN')
+                .split(/\s+/)[0]
+                .replace(/[^A-Za-z]/g, '')
+                .toUpperCase()
+                .slice(0, 6) || 'NURSE';
+              const refCode = `MDK-${firstNameClean}${n.user_id}`;
+              db.prepare('UPDATE nurse_profiles SET referral_code = ? WHERE user_id = ?').run(refCode, n.user_id);
+            }
+            if (!n.availability_updated_at) {
+              const localities = n.locality ? JSON.stringify([n.locality]) : '[]';
+              let avail = 'Temporarily Unavailable';
+              if (n.email === 'ananya.sharma@marutidreamkits.in') avail = 'Available for Work';
+              else if (n.email === 'nisha.menon@marutidreamkits.in') avail = 'Available from Future Date';
+              else if (n.application_status === 'Approved') avail = 'Currently Working';
+              db.prepare(
+                `UPDATE nurse_profiles
+                 SET availability_status = ?,
+                     preferred_localities_json = ?,
+                     preferred_travel_area = ?,
+                     availability_updated_at = datetime('now', ? || ' days')
+                 WHERE user_id = ?`
+              ).run(
+                avail,
+                localities,
+                n.city ? `${n.city} Metro` : '',
+                n.email === 'farah.ali@marutidreamkits.in' ? '-42' : '-2',
+                n.user_id
+              );
+              if (n.email === 'farah.ali@marutidreamkits.in') {
+                db.prepare("UPDATE users SET last_active_at = datetime('now', '-42 days') WHERE id = ?").run(n.user_id);
+              }
+            }
+          }
+
+          // 5. Seed configurable DreamCare Rewards rules
+          const defaultRules: Array<[string, string, string, number, string]> = [
+            [
+              'Completed Assignment',
+              'Completed & Reviewed Care Assignment',
+              'Awarded when a confirmed home-care assignment is completed safely with proper shift handover and Admin review.',
+              100,
+              'Assignment status Completed + Reliability review verified by Admin. Never auto-awarded without review.',
+            ],
+            [
+              'Learning Achievement',
+              'Nurse Learning Centre Module Completion',
+              'Recognises nurses who complete short professional homecare safety, privacy, and documentation modules with a passing score.',
+              25,
+              'Passing score (>=70%) on an active Learning Centre module + Admin verification.',
+            ],
+            [
+              'Verified Referral',
+              'Successful Approved Nurse Referral',
+              'Recognises approved nurses who refer qualified peers who complete registration, upload valid documents, and pass Admin approval.',
+              75,
+              'Referred nurse registers via unique referral code, completes profile, and achieves Approved status. Admin eligibility review required.',
+            ],
+            [
+              'Verified Service Contribution',
+              'Positive Verified Family / Clinical Feedback',
+              'Recognises documented punctuality, compassionate communication, or verified positive care feedback reviewed by Admin.',
+              50,
+              'Written or verified feedback reviewed by Maruti Dreamkits Admin. Unverified ratings are never used.',
+            ],
+            [
+              'Admin-Approved Activity',
+              'Special Network Contribution',
+              'Configurable recognition for community mentorship, timely emergency shift support, or other Admin-approved initiatives.',
+              40,
+              'Explicit Admin approval with documented activity reference and remarks.',
+            ],
+          ];
+          const insertRule = db.prepare(
+            `INSERT OR IGNORE INTO reward_rules (category, title, description, default_points, eligibility_criteria, is_active)
+             VALUES (?, ?, ?, ?, ?, 1)`
+          );
+          for (const [cat, title, desc, pts, crit] of defaultRules) {
+            insertRule.run(cat, title, desc, pts, crit);
+          }
+
+          // 6. Seed active bi-monthly Reward Cycle
+          db.prepare(
+            `INSERT OR IGNORE INTO reward_cycles (cycle_code, title, start_date, end_date, status)
+             VALUES ('CYCLE-2026-NOVDEC', 'Bi-Monthly Cycle · Nov–Dec 2026', '2026-11-01', '2026-12-31', 'Active')`
+          ).run();
+
+          const activeCycle = db
+            .prepare("SELECT id FROM reward_cycles WHERE cycle_code = 'CYCLE-2026-NOVDEC'")
+            .get() as { id: number } | undefined;
+
+          // Seed sample reward entry for Ananya Sharma if present
+          const ananya = db
+            .prepare("SELECT id FROM users WHERE email = 'ananya.sharma@marutidreamkits.in'")
+            .get() as { id: number } | undefined;
+          if (ananya && activeCycle) {
+            const existingLedger = (
+              db.prepare('SELECT COUNT(*) as c FROM reward_ledger WHERE nurse_user_id = ?').get(ananya.id) as { c: number }
+            ).c;
+            if (existingLedger === 0) {
+              db.prepare(
+                `INSERT INTO reward_ledger (
+                  nurse_user_id, cycle_id, category, activity_ref, title, points, reward_value_note,
+                  approval_status, admin_remarks, reviewed_at, fulfilment_status
+                ) VALUES
+                (?, ?, 'Completed Assignment', 'MDK-ASG-INITIAL', 'Safe post-operative recovery completion & handover', 100, 'Cycle recognition points', 'Approved', 'Verified smooth handover and punctual attendance.', datetime('now', '-5 days'), 'Pending'),
+                (?, ?, 'Verified Service Contribution', 'MDK-FB-2026', 'Verified family appreciation for elder mobility support', 50, 'Service excellence recognition', 'Pending Review', 'Awaiting bi-monthly Admin review sign-off.', NULL, 'Pending')`
+              ).run(ananya.id, activeCycle.id, ananya.id, activeCycle.id);
+            }
+          }
+
+          // 7. Seed 7 Nurse Learning Centre modules across all 7 required categories
+          const modules: Array<{
+            slug: string;
+            category: string;
+            title: string;
+            summary: string;
+            duration_mins: number;
+            points_eligible: number;
+            sections: { heading: string; body: string }[];
+            quiz: { q: string; options: string[]; correctIndex: number }[];
+          }> = [
+            {
+              slug: 'homecare-safety-essentials',
+              category: 'Homecare Safety',
+              title: 'Homecare Safety & Fall Prevention Basics',
+              summary: 'Practical safety checks when working in a patient home, fall prevention for seniors, and emergency escalation.',
+              duration_mins: 6,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. First-Day Home Environment Scan',
+                  body: 'Check lighting along hallways to the washroom, remove loose rugs, verify wheelchair brakes, and keep prescribed mobility aids within easy reach.',
+                },
+                {
+                  heading: '2. Safe Escalation',
+                  body: 'Never alter doctor-prescribed medication doses on request. If vitals cross safety thresholds or the patient shows sudden distress, notify family and escalate immediately.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'Before helping a post-operative elderly patient stand up, what should you check first?',
+                  options: [
+                    'Sit them at the bed edge first, check for dizziness, ensure non-slip footwear and a clear path',
+                    'Ask them to stand quickly to test leg strength',
+                    'Turn off overhead lighting to keep the room calm',
+                  ],
+                  correctIndex: 0,
+                },
+                {
+                  q: 'If a family member asks to double a blood pressure tablet without doctor orders, you should:',
+                  options: [
+                    'Give the extra tablet if they sign a notebook',
+                    'Check vitals, decline changing prescribed doses independently, and contact the treating doctor',
+                    'Skip checking vitals until the next shift',
+                  ],
+                  correctIndex: 1,
+                },
+              ],
+            },
+            {
+              slug: 'infection-prevention-home',
+              category: 'Infection Prevention',
+              title: 'Hand Hygiene, Sterile Care & Sharps Disposal',
+              summary: 'WHO 5 Moments of Hand Hygiene adapted for Indian homes, dressing hygiene, and safe sharps handling.',
+              duration_mins: 7,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. Clean Hands Before Every Touch',
+                  body: 'Perform thorough soap-and-water handwashing or alcohol hand rub before patient contact, before aseptic procedures, after body fluid exposure, and after leaving the bedside.',
+                },
+                {
+                  heading: '2. Safe Sharps & Waste',
+                  body: 'Never two-hand recap used needles. Dispose lancets and insulin syringes into a puncture-proof container as per local biomedical waste instructions.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'Which is the safest way to handle a used insulin needle after an injection?',
+                  options: [
+                    'Recap tightly using both hands and toss in household waste',
+                    'Place immediately into a puncture-proof sharps container without two-hand recapping',
+                    'Keep on the bedside table for the next shift nurse',
+                  ],
+                  correctIndex: 1,
+                },
+                {
+                  q: 'When should hand hygiene be performed during home care?',
+                  options: [
+                    'Only at the start and end of a 12-hour shift',
+                    'Before and after patient contact, before clean/aseptic tasks, and after touching surroundings',
+                    'Only when hands look visibly soiled',
+                  ],
+                  correctIndex: 1,
+                },
+              ],
+            },
+            {
+              slug: 'safe-patient-handling',
+              category: 'Patient Handling',
+              title: 'Safe Positioning, Transfers & Pressure-Sore Care',
+              summary: 'Protect both the patient and your own back during bed turning, seating transfers, and skin checks.',
+              duration_mins: 6,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. Regular Repositioning',
+                  body: 'For bedridden patients, reposition gently every 2 hours using draw sheets to avoid skin shear, keeping bony prominences cushioned and dry.',
+                },
+                {
+                  heading: '2. Body Mechanics for Nurses',
+                  body: 'Bend at your knees—not your waist—keep your feet shoulder-width apart, and request a second person when transferring heavy or non-weight-bearing patients.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'How often should a bedridden patient generally be repositioned to help prevent pressure sores?',
+                  options: ['Every 2 hours', 'Once every 12 hours', 'Only when they complain of pain'],
+                  correctIndex: 0,
+                },
+                {
+                  q: 'When lifting or assisting a patient transfer, which posture protects your spine?',
+                  options: [
+                    'Lock knees straight and twist at the waist',
+                    'Wide base of support, bend at knees, keep patient close, and ask for help if needed',
+                    'Pull solely by the patient’s arm',
+                  ],
+                  correctIndex: 1,
+                },
+              ],
+            },
+            {
+              slug: 'accurate-care-documentation',
+              category: 'Documentation Practices',
+              title: 'Clear Daily Care Logs & Vital Recording',
+              summary: 'How to record factual, objective vitals, tasks, and observations inside your Maruti Dreamkits Care Workspace.',
+              duration_mins: 5,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. Objective, Timely Entries',
+                  body: 'Record exact numbers with timestamps (e.g., BP 126/82 mmHg at 08:15 AM) rather than vague statements like "felt okay".',
+                },
+                {
+                  heading: '2. Documenting Skipped or Delayed Tasks',
+                  body: 'If a task was skipped because the patient was asleep or a family requested a pause, record the factual reason clearly so the next shift stays aligned.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'Which is the best example of professional care documentation?',
+                  options: [
+                    'Patient seemed fine all morning',
+                    '09:00 AM — Temp 98.4°F, SpO2 98% on room air, morning mobility walk completed for 10 mins without dizziness',
+                    'Everything normal as usual',
+                  ],
+                  correctIndex: 1,
+                },
+                {
+                  q: 'If a scheduled care task cannot be completed during your shift, you should:',
+                  options: [
+                    'Mark it Completed anyway so the checklist looks clean',
+                    'Record it accurately as Skipped/Pending with a brief factual note for Admin and the next nurse',
+                    'Leave the workspace completely blank',
+                  ],
+                  correctIndex: 1,
+                },
+              ],
+            },
+            {
+              slug: 'professional-conduct-home-care',
+              category: 'Professional Conduct',
+              title: 'Dignity, Punctuality & Scope of Practice',
+              summary: 'Building lasting trust with Indian families through respectful boundaries, punctuality, and honest communication.',
+              duration_mins: 5,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. Respectful Boundaries',
+                  body: 'Arrive on time in neat attire, keep personal phone usage minimal during active duty, and treat the patient’s home and privacy with care.',
+                },
+                {
+                  heading: '2. Practise Within Your Scope',
+                  body: 'Politely decline any clinical procedure outside your verified training and coordinate with Maruti Dreamkits Admin rather than taking unsafe risks.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'If unexpected traffic will delay your arrival by 20 minutes, what is the right conduct?',
+                  options: [
+                    'Arrive silently without informing anyone',
+                    'Notify Maruti Dreamkits Admin and coordinate ETA in advance so the patient is never left unattended',
+                    'Cancel the entire week without notice',
+                  ],
+                  correctIndex: 1,
+                },
+                {
+                  q: 'If asked to perform an invasive procedure you are not trained for, you should:',
+                  options: [
+                    'Watch a quick video and attempt it',
+                    'Politely decline outside-scope procedures and escalate to the treating doctor and Maruti Dreamkits Admin',
+                    'Ask a family helper to try it',
+                  ],
+                  correctIndex: 1,
+                },
+              ],
+            },
+            {
+              slug: 'patient-privacy-dpdp',
+              category: 'Patient Privacy',
+              title: 'Patient Confidentiality & Data Privacy',
+              summary: 'Protecting patient identity, medical reports, home addresses, and family details under strict privacy ethics.',
+              duration_mins: 5,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. Zero Public Sharing',
+                  body: 'Never photograph patients, prescriptions, or family interiors for personal social media, WhatsApp statuses, or public community groups.',
+                },
+                {
+                  heading: '2. Portal-Only Care Records',
+                  body: 'Keep care observations inside the authorised Assignment Care Workspace and discuss sensitive updates only with authorised family members and Admin coordinators.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'Can you share a photo of an interesting patient prescription in a public nurse group for advice?',
+                  options: [
+                    'Yes, if you crop half the page',
+                    'No — patient medical records and identities must remain strictly confidential',
+                    'Yes, after the assignment ends',
+                  ],
+                  correctIndex: 1,
+                },
+                {
+                  q: 'Who may view confidential assignment care details?',
+                  options: [
+                    'Only the assigned nurse, authorised Maruti Dreamkits coordinators, and authorised family/medical team',
+                    'Any nurse registered on the portal',
+                    'Anyone with the patient’s locality name',
+                  ],
+                  correctIndex: 0,
+                },
+              ],
+            },
+            {
+              slug: 'structured-care-handover',
+              category: 'Care Handover',
+              title: 'Safe Shift Handover Checklist',
+              summary: 'Ensuring smooth continuity between day and night nurses or when completing a short-term assignment.',
+              duration_mins: 5,
+              points_eligible: 25,
+              sections: [
+                {
+                  heading: '1. SBAR-Style Brief Handover',
+                  body: 'Before leaving a shift, walk the incoming nurse or family caregiver through: latest vitals, medicines given & next due time, intake/output, mood/sleep, and any pending items.',
+                },
+                {
+                  heading: '2. Never Leave Unattended',
+                  body: 'Confirm the incoming nurse or authorised family member has arrived and reviewed the shift handover note before signing off.',
+                },
+              ],
+              quiz: [
+                {
+                  q: 'What should always be included in a shift handover note?',
+                  options: [
+                    'Latest vitals, completed/pending tasks, medication timing, and any observations needing attention',
+                    'Only the time you signed out',
+                    'Personal opinions about household routines',
+                  ],
+                  correctIndex: 0,
+                },
+                {
+                  q: 'Before leaving at the end of a high-need care shift, you should:',
+                  options: [
+                    'Leave as soon as the clock hits shift end even if no one is home',
+                    'Wait for safe handover to the incoming nurse or authorised family member and update Admin if delayed',
+                    'Leave the front door unlocked',
+                  ],
+                  correctIndex: 1,
+                },
+              ],
+            },
+          ];
+
+          const insertModule = db.prepare(
+            `INSERT OR IGNORE INTO learning_modules (
+              slug, category, title, summary, duration_mins, content_sections_json, quiz_questions_json, pass_score, points_eligible, is_published
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 70, ?, 1)`
+          );
+          for (const m of modules) {
+            insertModule.run(
+              m.slug,
+              m.category,
+              m.title,
+              m.summary,
+              m.duration_mins,
+              JSON.stringify(m.sections),
+              JSON.stringify(m.quiz),
+              m.points_eligible
+            );
+          }
+
+          // 8. Seed reliability record for any existing assignments if missing
+          const existingAssignments = db
+            .prepare('SELECT id, nurse_id, status FROM assignments')
+            .all() as { id: number; nurse_id: number; status: string }[];
+          const insertRel = db.prepare(
+            `INSERT OR IGNORE INTO duty_reliability_records (
+              assignment_id, nurse_user_id, duty_accepted_on_time, attendance_status,
+              completion_status, handover_status, admin_review_status, admin_remarks
+            ) VALUES (?, ?, 'Yes', 'Punctual', ?, ?, ?, ?)`
+          );
+          for (const asg of existingAssignments) {
+            const comp = asg.status === 'Completed' ? 'Completed Smoothly' : 'In Progress';
+            const hand = asg.status === 'Completed' ? 'Proper Handover' : 'Pending';
+            const rev = asg.status === 'Completed' ? 'Verified' : 'Pending Review';
+            const rem =
+              asg.status === 'Completed'
+                ? 'Verified punctual attendance and complete care handover.'
+                : 'Active assignment reliability tracking initialised.';
+            insertRel.run(asg.id, asg.nurse_id, comp, hand, rev, rem);
+          }
+        });
+        tx();
+      } finally {
+        db.pragma('foreign_keys = ON');
+      }
+
+      const fkViolations = db.pragma('foreign_key_check') as unknown[];
+      if (fkViolations.length > 0) {
+        throw new Error(`Foreign key integrity check failed after migration 010: ${JSON.stringify(fkViolations)}`);
+      }
+    },
+  },
 ];
 
 export function runMigrations(): { applied: string[]; total: number } {

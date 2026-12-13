@@ -53,6 +53,8 @@ export const registerSchema = z.object({
     .boolean()
     .refine((v) => v === true, 'Please confirm consent to process your personal and verification data.'),
   consentOptionalComms: z.boolean().optional().default(false),
+  referralCode: z.string().trim().max(40).optional().default(''),
+  recruitmentSource: z.string().trim().max(80).optional().default(''),
 });
 
 export const resendOtpSchema = z.object({

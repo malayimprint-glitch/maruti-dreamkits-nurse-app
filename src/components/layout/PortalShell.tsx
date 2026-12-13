@@ -1,16 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import {
   ArrowRight,
   Award,
   Bell,
+  BookOpen,
   BriefcaseMedical,
+  CalendarClock,
   ClipboardCheck,
   ClipboardList,
   Compass,
   ExternalLink,
   FileCheck2,
   FileText,
+  Gift,
   HeartPulse,
   HelpCircle,
   Home,
@@ -20,7 +23,9 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Network,
   Send,
+  Share2,
   ShieldCheck,
   Stethoscope,
   UserPlus,
@@ -31,6 +36,7 @@ import {
 import { OfflineIndicator, PWAInstallButton } from '@/components/PWAControls';
 import { useAuth } from '@/context/auth-context';
 import { useLanguage } from '@/context/language-context';
+import { ENABLE_EXTRAS } from '@/lib/features';
 
 function GmpQuotaBanner() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
@@ -116,7 +122,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
 }
 
 export function PublicShell({ children }: { children: ReactNode }) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const { user } = useAuth();
   const { tr } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -124,30 +130,73 @@ export function PublicShell({ children }: { children: ReactNode }) {
   const isStaff = user?.role === 'admin' || user?.role === 'clinical_reviewer';
   const portalHref = user ? (isStaff ? '/admin/dashboard' : '/nurse/dashboard') : '/register';
 
+  const handleSectionLink = (e: MouseEvent, _targetPath: string, hashId?: string) => {
+    setMobileMenuOpen(false);
+    if (!hashId) return;
+    if (location === '/') {
+      e.preventDefault();
+      document.getElementById(hashId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      e.preventDefault();
+      setLocation('/');
+      window.setTimeout(() => {
+        document.getElementById(hashId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+  };
+
   const desktopNav = [
-    { href: '/how-it-works', label: tr('How It Works', 'प्रक्रिया') },
-    { href: '/homecare-services', label: tr('Care Specialties', 'देखभाल सेवाएं') },
-    { href: '/documents-required', label: tr('Verification', 'सत्यापन') },
-    { href: '/about', label: tr('About Us', 'हमारे बारे में') },
-    { href: '/contact', label: tr('Help', 'सहायता') },
+    { href: '/', label: tr('Home', 'होम'), hashId: undefined },
+    { href: '/#how-it-works', label: tr('How It Works', 'प्रक्रिया'), hashId: 'how-it-works' },
+    { href: '/#opportunities', label: tr('Opportunities', 'अवसर'), hashId: 'opportunities' },
+    { href: '/#nurse-benefits', label: tr('Nurse Benefits', 'नर्स लाभ'), hashId: 'nurse-benefits' },
+    ...(ENABLE_EXTRAS
+      ? [{ href: '/#rewards-learning', label: tr('Rewards & Learning', 'रिवॉर्ड्स और लर्निंग'), hashId: 'rewards-learning' }]
+      : [{ href: '/documents-required', label: tr('Documents', 'दस्तावेज़'), hashId: undefined }]),
   ];
 
   const drawerNav = [
-    { href: '/', label: tr('Home', 'होम'), icon: Home },
-    { href: '/how-it-works', label: tr('How It Works', 'प्रक्रिया देखें'), icon: Compass },
-    { href: '/homecare-services', label: tr('Care Specialties', 'देखभाल सेवाएं'), icon: HeartPulse },
-    { href: '/documents-required', label: tr('Documents & Verification', 'दस्तावेज़ और सत्यापन'), icon: FileText },
-    { href: '/about', label: tr('About Maruti Dreamkits', 'हमारे बारे में'), icon: ShieldCheck },
-    { href: '/contact', label: tr('Help & Contact', 'संपर्क / सहायता'), icon: HelpCircle },
-    { href: '/legal', label: tr('Legal & Privacy Centre', 'कानूनी और गोपनीयता'), icon: Lock },
+    { href: '/', label: tr('Home', 'होम'), icon: Home, hashId: undefined },
+    { href: '/#nurse-benefits', label: tr('Nurse Benefits', 'नर्स लाभ'), icon: Gift, hashId: 'nurse-benefits' },
+    { href: '/#how-it-works', label: tr('How It Works', 'प्रक्रिया देखें'), icon: Compass, hashId: 'how-it-works' },
+    { href: '/#opportunities', label: tr('Care Opportunities', 'देखभाल अवसर'), icon: HeartPulse, hashId: 'opportunities' },
+    ...(ENABLE_EXTRAS
+      ? [{ href: '/#rewards-learning', label: tr('Rewards & Learning', 'रिवॉर्ड्स और लर्निंग'), icon: BookOpen, hashId: 'rewards-learning' }]
+      : []),
+    { href: '/documents-required', label: tr('Documents & Verification', 'दस्तावेज़ और सत्यापन'), icon: FileText, hashId: undefined },
+    { href: '/about', label: tr('About Maruti Dreamkits', 'हमारे बारे में'), icon: ShieldCheck, hashId: undefined },
+    { href: '/contact', label: tr('Help & Contact', 'संपर्क / सहायता'), icon: HelpCircle, hashId: undefined },
+    { href: '/privacy', label: tr('Privacy & DPDP Notice', 'गोपनीयता और DPDP'), icon: Lock, hashId: undefined },
   ];
 
-  const isActive = (href: string) => (href === '/' ? location === '/' : location === href || location.startsWith(`${href}/`));
+  const isActive = (href: string) =>
+    href === '/' ? location === '/' : !href.startsWith('/#') && (location === href || location.startsWith(`${href}/`));
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FBF9F5] text-[#232B26]">
       <OfflineIndicator />
       <GmpQuotaBanner />
+
+      {/* Subtle Top Notice: Nurses-Only Portal + Homecare Redirect */}
+      <div className="bg-[#214C38] px-4 py-2 text-center text-xs font-medium text-[#E4F1E7]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2 gap-y-1">
+          <span>
+            {tr(
+              'This portal is for Nurses only · Looking for homecare for your family?',
+              'यह पोर्टल केवल नर्सों के लिए है · परिवार के लिए होमकेयर चाहिए?'
+            )}
+          </span>
+          <a
+            href="https://marutidreamkits.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-bold text-white underline underline-offset-4 hover:text-[#E4F1E7]"
+          >
+            {tr('Go to marutidreamkits.com', 'marutidreamkits.com पर जाएं')}
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
 
       {/* Calm Hertility-Style Editorial Top Bar (Clean 3-Zone Contract) */}
       <header className="sticky top-0 z-40 border-b border-[#E8E2D7] bg-[#FBF9F5]/95 backdrop-blur-md">
@@ -155,11 +204,12 @@ export function PublicShell({ children }: { children: ReactNode }) {
           <BrandMark />
 
           {/* Zone 2: 5 Concise Single-Line Text Navigation Links */}
-          <nav aria-label="Primary navigation" className="hidden items-center gap-7 lg:flex">
+          <nav aria-label="Primary navigation" className="hidden items-center gap-6 lg:flex">
             {desktopNav.map((item) => (
               <Link
                 key={item.href}
-                href={item.href}
+                href={item.hashId ? '/' : item.href}
+                onClick={(e) => handleSectionLink(e, item.href, item.hashId)}
                 className={`shrink-0 whitespace-nowrap text-sm font-medium transition-colors underline-offset-8 hover:underline ${
                   isActive(item.href)
                     ? 'font-semibold text-[#214C38] underline decoration-[#214C38]/60'
@@ -171,15 +221,15 @@ export function PublicShell({ children }: { children: ReactNode }) {
             ))}
           </nav>
 
-          {/* Zone 3: Language Toggle, Text Login & Primary Editorial CTA */}
+          {/* Zone 3: Language Toggle, Login & Primary Register Now CTA */}
           <div className="hidden shrink-0 items-center gap-3.5 lg:flex">
             <LanguageToggle compact />
             {!user && (
               <Link
                 href="/login"
-                className="shrink-0 whitespace-nowrap text-sm font-semibold text-[#232B26] transition-colors hover:text-[#214C38]"
+                className="shrink-0 whitespace-nowrap text-sm font-semibold text-[#29332D] transition-colors hover:text-[#214C38]"
               >
-                {tr('Sign in', 'लॉगिन')}
+                {tr('Login', 'लॉगिन')}
               </Link>
             )}
             <Link
@@ -192,7 +242,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
                   : user.role === 'clinical_reviewer'
                     ? tr('Reviewer Desk', 'समीक्षक डेस्क')
                     : tr('My Portal', 'मेरा पोर्टल')
-                : tr('Join as a Nurse', 'नर्स के रूप में जुड़ें')}
+                : tr('Register Now', 'अभी पंजीकरण करें')}
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -247,12 +297,12 @@ export function PublicShell({ children }: { children: ReactNode }) {
                 return (
                   <Link
                     key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
+                    href={item.hashId ? '/' : item.href}
+                    onClick={(e) => handleSectionLink(e, item.href, item.hashId)}
                     className={`flex min-h-[48px] items-center justify-between rounded-2xl px-3.5 py-2.5 text-[15px] font-semibold transition-colors ${
                       active
                         ? 'bg-[#E4F1E7] text-[#214C38]'
-                        : 'bg-white text-[#232B26] border border-[#EDE7DC] hover:bg-[#F3EDE4]'
+                        : 'bg-white text-[#29332D] border border-[#EDE7DC] hover:bg-[#F3EDE4]'
                     }`}
                   >
                     <span className="flex items-center gap-3">
@@ -277,33 +327,26 @@ export function PublicShell({ children }: { children: ReactNode }) {
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#214C38] text-sm font-bold text-white active:scale-[0.98]"
               >
-                {user ? tr('Open My Portal', 'मेरा पोर्टल खोलें') : tr('Join as a Nurse — Free', 'निःशुल्क जुड़ें')}
+                {user ? tr('Open My Portal', 'मेरा पोर्टल खोलें') : tr('Register Now', 'अभी पंजीकरण करें')}
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <div className="grid grid-cols-2 gap-2.5">
-                {!user && (
-                  <Link
-                    href="/login"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex h-11 items-center justify-center rounded-full border border-[#D5CEC2] bg-white text-sm font-semibold text-[#232B26]"
-                  >
-                    {tr('Sign In', 'लॉगिन')}
-                  </Link>
-                )}
-                <PWAInstallButton
-                  className={`flex h-11 items-center justify-center gap-1.5 rounded-full border border-[#8EAA91]/60 bg-[#E4F1E7] px-3 text-xs font-bold text-[#214C38] ${
-                    user ? 'col-span-2' : ''
-                  }`}
-                />
-              </div>
+              {!user && (
+                <Link
+                  href="/login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex h-11 w-full items-center justify-center rounded-full border border-[#D5CEC2] bg-white text-sm font-semibold text-[#29332D]"
+                >
+                  {tr('Already Registered? Login', 'पहले से पंजीकृत हैं? लॉगिन')}
+                </Link>
+              )}
               <a
                 href="https://marutidreamkits.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex h-10 w-full items-center justify-center gap-1.5 text-xs font-semibold text-[#4C5A52] hover:text-[#214C38]"
+                className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#F4EFE6] px-3 py-2 text-center text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
               >
-                {tr('Visit main site marutidreamkits.com', 'मुख्य वेबसाइट marutidreamkits.com देखें')}
-                <ExternalLink className="h-3.5 w-3.5" />
+                {tr('Need homecare? Go to marutidreamkits.com', 'होमकेयर चाहिए? marutidreamkits.com पर जाएं')}
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
               </a>
             </div>
           </div>
@@ -312,7 +355,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
 
       <main className="flex-1 pb-24 md:pb-0">{children}</main>
 
-      {/* Warm Editorial 2-Audience Footer (Nurses & Families — Clean, Zero Agencies) */}
+      {/* Warm Editorial Footer (Strictly Nurses-Only + Homecare Redirect to marutidreamkits.com) */}
       <footer className="border-t border-[#E6E0D6] bg-[#F4EFE6] pb-24 md:pb-0">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
           <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
@@ -320,8 +363,8 @@ export function PublicShell({ children }: { children: ReactNode }) {
               <BrandMark />
               <p className="max-w-sm text-sm leading-relaxed text-[#4C5A52]">
                 {tr(
-                  'A warm, transparent home-nursing portal connecting verified Indian nurses with families who value trusted, respectful care at home.',
-                  'सत्यापित भारतीय नर्सों और भरोसेमंद होम-केयर चाहने वाले परिवारों को जोड़ने वाला मारुति ड्रीमकिट्स पोर्टल।'
+                  'Dedicated portal exclusively for Indian nurses & caregivers joining Maruti Dreamkits. For homecare requirements, families should visit marutidreamkits.com.',
+                  'मारुति ड्रीमकिट्स से जुड़ने वाली भारतीय नर्सों के लिए समर्पित पोर्टल। परिवार की होमकेयर ज़रूरतों के लिए marutidreamkits.com पर जाएं।'
                 )}
               </p>
               <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -355,6 +398,11 @@ export function PublicShell({ children }: { children: ReactNode }) {
                     </Link>
                   </li>
                   <li>
+                    <Link href="/homecare-services" className="hover:text-[#214C38]">
+                      {tr('Care Specialties', 'देखभाल श्रेणियां')}
+                    </Link>
+                  </li>
+                  <li>
                     <Link href="/documents-required" className="hover:text-[#214C38]">
                       {tr('Documents Checklist', 'दस्तावेज़ सूची')}
                     </Link>
@@ -369,30 +417,23 @@ export function PublicShell({ children }: { children: ReactNode }) {
 
               <div>
                 <h3 className="text-sm font-bold text-[#232B26]">
-                  {tr('For Families', 'परिवारों के लिए')}
+                  {tr('Need Homecare?', 'होमकेयर चाहिए?')}
                 </h3>
-                <ul className="mt-3.5 space-y-2.5 text-sm text-[#4C5A52]">
-                  <li>
-                    <Link href="/homecare-services" className="hover:text-[#214C38]">
-                      {tr('Homecare Services', 'होमकेयर सेवाएं')}
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/homecare-services#care-enquiry" className="hover:text-[#214C38]">
-                      {tr('Submit Care Enquiry', 'देखभाल अनुरोध')}
-                    </Link>
-                  </li>
-                  <li>
-                    <a
-                      href="https://marutidreamkits.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-[#214C38]"
-                    >
-                      {tr('Book via Main Site', 'मुख्य साइट से बुक करें')}
-                    </a>
-                  </li>
-                </ul>
+                <p className="mt-3.5 text-sm leading-relaxed text-[#4C5A52]">
+                  {tr(
+                    'This portal is for Nurses only. To book homecare for your family, please visit our main website.',
+                    'यह पोर्टल केवल नर्सों के लिए है। परिवार के लिए होमकेयर बुक करने हेतु मुख्य वेबसाइट पर जाएं।'
+                  )}
+                </p>
+                <a
+                  href="https://marutidreamkits.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[#214C38] underline-offset-4 hover:underline"
+                >
+                  {tr('Go to marutidreamkits.com', 'marutidreamkits.com जाएं')}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
               </div>
 
               <div className="col-span-2 sm:col-span-1">
@@ -401,23 +442,23 @@ export function PublicShell({ children }: { children: ReactNode }) {
                 </h3>
                 <ul className="mt-3.5 space-y-2.5 text-sm text-[#4C5A52]">
                   <li>
-                    <Link href="/about" className="hover:text-[#214C38]">
-                      {tr('About Us', 'हमारे बारे में')}
-                    </Link>
-                  </li>
-                  <li>
                     <Link href="/contact" className="hover:text-[#214C38]">
-                      {tr('Contact / Help', 'संपर्क / सहायता')}
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/legal" className="hover:text-[#214C38]">
-                      {tr('Legal & Data Centre', 'कानूनी केंद्र')}
+                      {tr('Contact & Grievance Officer', 'संपर्क / शिकायत अधिकारी')}
                     </Link>
                   </li>
                   <li>
                     <Link href="/privacy" className="hover:text-[#214C38]">
-                      {tr('Privacy Policy', 'गोपनीयता नीति')}
+                      {tr('Privacy Policy (DPDP)', 'गोपनीयता नीति')}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/terms" className="hover:text-[#214C38]">
+                      {tr('Terms & 112 Notice', 'नियम और शर्तें')}
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/refund-policy" className="hover:text-[#214C38]">
+                      {tr('Refund & Cancellation Policy', 'रिफंड और रद्दीकरण नीति')}
                     </Link>
                   </li>
                 </ul>
@@ -427,17 +468,20 @@ export function PublicShell({ children }: { children: ReactNode }) {
 
           <div className="mt-10 flex flex-col gap-3 border-t border-[#DED7CA] pt-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs font-medium text-[#5A665F]">
-              © {new Date().getFullYear()} Maruti Dreamkits · Home Nursing & Care Portal
+              © {new Date().getFullYear()} Maruti Dreamkits · Dedicated Nurse Portal
             </p>
             <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#4C5A52]">
+              <Link href="/contact" className="hover:text-[#214C38]">
+                Contact
+              </Link>
               <Link href="/privacy" className="hover:text-[#214C38]">
                 Privacy
               </Link>
               <Link href="/terms" className="hover:text-[#214C38]">
-                Terms of Use
+                Terms
               </Link>
-              <Link href="/legal" className="hover:text-[#214C38]">
-                DPDP Data Centre
+              <Link href="/refund-policy" className="hover:text-[#214C38]">
+                Refund Policy
               </Link>
             </div>
           </div>
@@ -523,8 +567,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
   const nurseNav = [
     { href: '/nurse/dashboard', label: tr('Home', 'होम'), icon: LayoutDashboard },
+    ...(ENABLE_EXTRAS ? [{ href: '/nurse/availability', label: tr('My Availability', 'मेरी उपलब्धता'), icon: CalendarClock }] : []),
     { href: '/nurse/duties', label: tr('Opportunities & Offers', 'केयर अवसर और ऑफर'), icon: BriefcaseMedical },
     { href: '/nurse/assignments', label: tr('My Duties & Care', 'मेरी ड्यूटी और केयर'), icon: Stethoscope },
+    ...(ENABLE_EXTRAS
+      ? [
+          { href: '/nurse/rewards', label: tr('DreamCare Rewards', 'ड्रीमकेयर रिवॉर्ड्स'), icon: Gift },
+          { href: '/nurse/referrals', label: tr('Referrals', 'रेफरल'), icon: Share2 },
+          { href: '/nurse/learning', label: tr('Learning Centre', 'लर्निंग सेंटर'), icon: BookOpen },
+        ]
+      : []),
     { href: '/nurse/profile', label: tr('My Profile', 'मेरी प्रोफ़ाइल'), icon: UserRound },
     { href: '/nurse/documents', label: tr('Documents & Verification', 'दस्तावेज़ और सत्यापन'), icon: FileText },
     { href: '/nurse/police-verification', label: tr('Police Check', 'पुलिस सत्यापन'), icon: ShieldCheck },
@@ -532,17 +584,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     { href: '/nurse/review-submit', label: tr('Review & Submit', 'समीक्षा और सबमिट'), icon: Send },
     { href: '/nurse/verified-badge', label: tr('Verified Badge', 'वेरिफाइड बैज'), icon: Award },
     { href: '/nurse/notifications', label: tr('Notifications', 'सूचनाएं'), icon: Bell },
-    { href: '/nurse/community', label: tr('Nurse Community', 'नर्स कम्युनिटी'), icon: MessageSquare },
+    ...(ENABLE_EXTRAS ? [{ href: '/nurse/community', label: tr('Nurse Community', 'नर्स कम्युनिटी'), icon: MessageSquare }] : []),
     { href: '/nurse/help', label: tr('Help & Support', 'सहायता'), icon: HelpCircle },
     { href: '/nurse/privacy-settings', label: tr('Privacy & Settings', 'गोपनीयता और सेटिंग्स'), icon: Lock },
   ];
 
   const adminNav = [
     { href: '/admin/dashboard', label: tr('Overview', 'ओवरव्यू'), icon: LayoutDashboard },
+    ...(ENABLE_EXTRAS ? [{ href: '/admin/network', label: tr('Nurse Network CRM', 'नर्स नेटवर्क CRM'), icon: Network }] : []),
     { href: '/admin/applications', label: tr('Nurse Applications', 'नर्स आवेदन'), icon: Users },
     { href: '/admin/duties', label: tr('Match & Duties', 'मैचिंग और ड्यूटी'), icon: BriefcaseMedical },
     ...(isAdmin ? [{ href: '/admin/enquiries', label: tr('Enquiries & Governance', 'पूछताछ और गोपनीयता'), icon: Inbox }] : []),
-    { href: '/admin/community', label: tr('Community', 'कम्युनिटी'), icon: MessageSquare },
+    ...(ENABLE_EXTRAS ? [{ href: '/admin/community', label: tr('Community', 'कम्युनिटी'), icon: MessageSquare }] : []),
   ];
 
   const nav = isStaff ? adminNav : nurseNav;
@@ -609,7 +662,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
       </nav>
 
       <div className="space-y-2 border-t border-[#DCE6DE] p-3">
-        <PWAInstallButton className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#8EAA91]/60 bg-[#E4F1E7] px-3 py-2 text-xs font-bold text-[#214C38] hover:bg-[#d5ead9] cursor-pointer" />
         <div className="flex items-center justify-between gap-2 px-2">
           <Link
             href="/legal"
@@ -701,9 +753,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               <Link
                 href={isStaff ? '/admin/applications' : '/nurse/notifications'}
                 aria-label={isStaff ? 'Applications queue' : 'Notifications'}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-[#145DA0] hover:bg-slate-50 sm:w-auto sm:gap-1.5 sm:rounded-xl sm:px-3 sm:text-xs sm:font-semibold sm:text-[#172B4D]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#DCE6DE] bg-white text-[#214C38] hover:bg-[#E4F1E7]/50 sm:w-auto sm:gap-1.5 sm:rounded-xl sm:px-3 sm:text-xs sm:font-semibold sm:text-[#29332D]"
               >
-                {isStaff ? <Users className="h-4 w-4 text-[#145DA0]" /> : <Bell className="h-4 w-4 text-[#145DA0]" />}
+                {isStaff ? <Users className="h-4 w-4 text-[#214C38]" /> : <Bell className="h-4 w-4 text-[#214C38]" />}
                 <span className="hidden sm:inline">{isStaff ? tr('Queue', 'सूची') : tr('Alerts', 'अलर्ट')}</span>
               </Link>
             </div>
@@ -754,13 +806,15 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 </span>
               </Link>
               <Link
-                href={isAdmin ? '/admin/enquiries' : '/admin/community'}
+                href={isAdmin ? '/admin/enquiries' : ENABLE_EXTRAS ? '/admin/community' : '/admin/applications'}
                 className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
-                  isRouteActive(isAdmin ? '/admin/enquiries' : '/admin/community') ? 'text-[#214C38]' : 'text-[#4C5D53]'
+                  isRouteActive(isAdmin ? '/admin/enquiries' : ENABLE_EXTRAS ? '/admin/community' : '/admin/applications')
+                    ? 'text-[#214C38]'
+                    : 'text-[#4C5D53]'
                 }`}
               >
-                {isAdmin ? <Inbox className="h-5 w-5" /> : <MessageSquare className="h-5 w-5" />}
-                <span>{isAdmin ? tr('Desk', 'डेस्क') : tr('Feed', 'कम्युनिटी')}</span>
+                {isAdmin ? <Inbox className="h-5 w-5" /> : ENABLE_EXTRAS ? <MessageSquare className="h-5 w-5" /> : <Users className="h-5 w-5" />}
+                <span>{isAdmin ? tr('Desk', 'डेस्क') : ENABLE_EXTRAS ? tr('Feed', 'कम्युनिटी') : tr('Queue', 'सूची')}</span>
               </Link>
               <button
                 type="button"
@@ -860,6 +914,14 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               {[
+                ...(ENABLE_EXTRAS
+                  ? [
+                      { href: '/nurse/availability', label: 'My Availability', icon: CalendarClock },
+                      { href: '/nurse/rewards', label: 'DreamCare Rewards', icon: Gift },
+                      { href: '/nurse/referrals', label: 'Referrals', icon: Share2 },
+                      { href: '/nurse/learning', label: 'Learning Centre', icon: BookOpen },
+                    ]
+                  : []),
                 { href: '/nurse/profile', label: 'My Profile', icon: UserRound },
                 { href: '/nurse/documents', label: 'Docs & Verification', icon: FileText },
                 { href: '/nurse/police-verification', label: 'Police Check', icon: ShieldCheck },
@@ -867,7 +929,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
                 { href: '/nurse/verified-badge', label: 'Verified Badge', icon: Award },
                 { href: '/nurse/review-submit', label: 'Review & Submit', icon: Send },
                 { href: '/nurse/notifications', label: 'Notifications', icon: Bell },
-                { href: '/nurse/community', label: 'Nurse Community', icon: MessageSquare },
+                ...(ENABLE_EXTRAS ? [{ href: '/nurse/community', label: 'Nurse Community', icon: MessageSquare }] : []),
                 { href: '/nurse/help', label: 'Help & Support', icon: HelpCircle },
                 { href: '/nurse/privacy-settings', label: 'Privacy & Settings', icon: Lock },
               ].map((item) => {
@@ -888,12 +950,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               })}
             </div>
 
-            <div className="mt-4 flex items-center gap-2.5">
-              <PWAInstallButton className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#8EAA91]/60 bg-[#E4F1E7] py-2.5 text-xs font-bold text-[#214C38]" />
+            <div className="mt-4">
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700 cursor-pointer"
               >
                 <LogOut className="h-4 w-4" />
                 Sign Out

@@ -47,14 +47,14 @@ export function AdminApplicationDetailPage() {
   const { user: currentUser } = useAuth();
   const isAdmin = currentUser?.role === 'admin';
   const [, params] = useRoute('/admin/applications/:userId');
-  const userId = Number(params?.userId);
+  const userId = params?.userId || '';
 
   const [tab, setTab] = useState<DetailTab>('profile');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [previewDoc, setPreviewDoc] = useState<any>(null);
-  const [ocrBusyId, setOcrBusyId] = useState<number | null>(null);
+  const [ocrBusyId, setOcrBusyId] = useState<string | number | null>(null);
 
   // Confirm modal state for profile decision or document decision
   const [modal, setModal] = useState<{
@@ -373,7 +373,7 @@ export function AdminApplicationDetailPage() {
     });
   };
 
-  const handleRunOcr = async (docId: number) => {
+  const handleRunOcr = async (docId: string | number) => {
     setOcrBusyId(docId);
     setNotice(null);
     try {

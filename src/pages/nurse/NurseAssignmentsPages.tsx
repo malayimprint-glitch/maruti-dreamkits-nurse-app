@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 import { useLanguage } from '@/context/language-context';
@@ -88,14 +88,27 @@ export function NurseAssignmentsPage() {
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reliabilityMap, setReliabilityMap] = useState<Record<string, any>>({});
+  const [disputeRecord, setDisputeRecord] = useState<any>(null);
+  const [disputeReason, setDisputeReason] = useState('');
+  const [disputeBusy, setDisputeBusy] = useState(false);
+  const [disputeNotice, setDisputeNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   const loadAssignments = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await apiRequest('/api/assignments');
+      const [res, relRes] = await Promise.all([
+        apiRequest('/api/assignments'),
+        apiRequest('/api/nurse/reliability').catch(() => ({ records: [] })),
+      ]);
       setAssignments(res.assignments || []);
       if (res.counts) setCounts(res.counts);
+      const map: Record<string, any> = {};
+      for (const rec of relRes.records || []) {
+        map[String(rec.assignment_id)] = rec;
+      }
+      setReliabilityMap(map);
     } catch (err: any) {
       setError(err?.message || 'Unable to load your confirmed assignments.');
     } finally {
@@ -106,6 +119,27 @@ export function NurseAssignmentsPage() {
   useEffect(() => {
     void loadAssignments();
   }, [loadAssignments]);
+
+  const handleSubmitDispute = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!disputeRecord) return;
+    setDisputeBusy(true);
+    setDisputeNotice(null);
+    try {
+      const res = await apiRequest(`/api/nurse/reliability/${disputeRecord.id}/dispute`, {
+        method: 'POST',
+        body: { dispute_reason: disputeReason },
+      });
+      setDisputeRecord(null);
+      setDisputeReason('');
+      setDisputeNotice({ tone: 'success', text: res.message || 'Correction request submitted to Admin.' });
+      await loadAssignments();
+    } catch (err: any) {
+      setDisputeNotice({ tone: 'error', text: err?.message || 'Unable to submit correction request.' });
+    } finally {
+      setDisputeBusy(false);
+    }
+  };
 
   const filtered =
     statusFilter === 'All'
@@ -132,6 +166,7 @@ export function NurseAssignmentsPage() {
         />
 
         {error && <InlineNotice tone="error">{error}</InlineNotice>}
+        {disputeNotice && <InlineNotice tone={disputeNotice.tone}>{disputeNotice.text}</InlineNotice>}
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -271,6 +306,65 @@ export function NurseAssignmentsPage() {
                     {asg.authorised_care_summary}
                   </div>
 
+                  {/* Phase 7: Transparent Duty Reliability Record & Correction/Dispute Process */}
+                  {reliabilityMap[asg.id] && (() => {
+                    const rel = reliabilityMap[asg.id];
+                    return (
+                      <div className="mt-3 rounded-xl border border-[#DCE6DE] bg-[#F8F7F1] p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <ShieldCheck className="h-3.5 w-3.5 text-[#214C38]" />
+                            <span className="font-bold text-[#29332D]">Duty Reliability Record</span>
+                            <StatusBadge status={rel.admin_review_status || 'Pending Review'} />
+                            {rel.dispute_status && rel.dispute_status !== 'None' && (
+                              <StatusBadge status={rel.dispute_status} />
+                            )}
+                          </div>
+                          {rel.dispute_status !== 'Disputed' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDisputeRecord(rel);
+                                setDisputeReason('');
+                              }}
+                              className="text-[11px] font-semibold text-[#214C38] hover:underline cursor-pointer"
+                            >
+                              Request Correction / Review
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4 text-[11px]">
+                          <div>
+                            <span className="text-[#5A6C62]">Acceptance: </span>
+                            <strong className="text-[#29332D]">{rel.duty_accepted_on_time}</strong>
+                          </div>
+                          <div>
+                            <span className="text-[#5A6C62]">Attendance: </span>
+                            <strong className="text-[#29332D]">{rel.attendance_status}</strong>
+                          </div>
+                          <div>
+                            <span className="text-[#5A6C62]">Completion: </span>
+                            <strong className="text-[#29332D]">{rel.completion_status}</strong>
+                          </div>
+                          <div>
+                            <span className="text-[#5A6C62]">Handover: </span>
+                            <strong className="text-[#29332D]">{rel.handover_status}</strong>
+                          </div>
+                        </div>
+                        {rel.verified_family_feedback && Boolean(rel.family_feedback_verified) && (
+                          <p className="mt-1.5 text-[11px] text-[#4C5D53]">
+                            <strong>Admin-Verified Family Feedback:</strong> {rel.verified_family_feedback}
+                          </p>
+                        )}
+                        {rel.dispute_resolution_notes && (
+                          <p className="mt-1 text-[11px] text-[#214C38]">
+                            <strong>Admin Dispute Resolution:</strong> {rel.dispute_resolution_notes}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   <div className="mt-4 flex flex-col justify-between gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center">
                     <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
@@ -312,6 +406,52 @@ export function NurseAssignmentsPage() {
           </div>
         )}
       </div>
+
+      {/* Nurse Correction / Dispute Modal for Reliability Records */}
+      <ModalSheet
+        open={Boolean(disputeRecord)}
+        onClose={() => setDisputeRecord(null)}
+        title="Request Duty Reliability Correction / Review"
+        subtitle={
+          disputeRecord
+            ? `${disputeRecord.assignment_ref} — Unverified ratings never auto-penalize nurses. Admin reviews every dispute fairly.`
+            : ''
+        }
+      >
+        <form onSubmit={(e) => void handleSubmitDispute(e)} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-semibold text-[#29332D]">
+              Explain what needs review or correction *
+            </label>
+            <textarea
+              rows={4}
+              required
+              minLength={10}
+              value={disputeReason}
+              onChange={(e) => setDisputeReason(e.target.value)}
+              placeholder="Share clear shift timing, handover, or factual details so Maruti Dreamkits Admin can review and update your reliability record..."
+              className="w-full rounded-xl border border-[#DCE6DE] bg-white px-3 py-2 text-xs focus:border-[#214C38] focus:outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDisputeRecord(null)}
+              className="h-9 rounded-xl border border-[#DCE6DE] bg-white px-4 font-semibold text-[#4C5D53] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={disputeBusy}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60 cursor-pointer"
+            >
+              {disputeBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Submit Review Request
+            </button>
+          </div>
+        </form>
+      </ModalSheet>
     </WorkspaceShell>
   );
 }
@@ -320,7 +460,7 @@ export function AssignmentCareWorkspacePage() {
   const { user, meta } = useAuth();
   const [matchNurse, paramsNurse] = useRoute('/nurse/assignments/:assignmentId');
   const [matchAdmin, paramsAdmin] = useRoute('/admin/assignments/:assignmentId');
-  const assignmentId = Number((matchNurse ? paramsNurse?.assignmentId : matchAdmin ? paramsAdmin?.assignmentId : '') || 0);
+  const assignmentId = (matchNurse ? paramsNurse?.assignmentId : matchAdmin ? paramsAdmin?.assignmentId : '') || '';
 
   const isAdmin = user?.role === 'admin';
   const isClinicalReviewer = user?.role === 'clinical_reviewer';
@@ -335,7 +475,7 @@ export function AssignmentCareWorkspacePage() {
   const [notice, setNotice] = useState<{ tone: 'success' | 'warning' | 'error' | 'info'; text: string } | null>(null);
 
   // Task completion edit state
-  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | number | null>(null);
   const [taskDraft, setTaskDraft] = useState({
     completion_status: 'Completed',
     actual_completion_time: '',

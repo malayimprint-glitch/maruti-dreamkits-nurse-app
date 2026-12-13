@@ -23,7 +23,7 @@ export function AdminDashboardPage() {
   const isAdmin = user?.role === 'admin';
   const [data, setData] = useState<any>(null);
   const [support, setSupport] = useState<any[]>([]);
-  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [badgeSettings, setBadgeSettings] = useState({ verified_badge_fee_inr: 500, verified_badge_validity_days: 365 });
   const [savingSettings, setSavingSettings] = useState(false);
   const [matchingWeights, setMatchingWeights] = useState({
@@ -38,7 +38,7 @@ export function AdminDashboardPage() {
   const [subscriptionPlans, setSubscriptionPlans] = useState<any[]>([]);
   const [savingPlanCode, setSavingPlanCode] = useState<string | null>(null);
   const [rules, setRules] = useState<any[]>([]);
-  const [ruleSavingId, setRuleSavingId] = useState<number | null>(null);
+  const [ruleSavingId, setRuleSavingId] = useState<string | number | null>(null);
   const [govNotice, setGovNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -98,11 +98,12 @@ export function AdminDashboardPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const handleReplySupport = async (ticketId: number) => {
-    const reply = (replyDrafts[ticketId] || '').trim();
+  const handleReplySupport = async (ticketId: string | number) => {
+    const key = String(ticketId);
+    const reply = (replyDrafts[key] || '').trim();
     if (!reply) return;
     await apiRequest(`/api/admin/support/${ticketId}/reply`, { method: 'POST', body: { reply } });
-    setReplyDrafts((prev) => ({ ...prev, [ticketId]: '' }));
+    setReplyDrafts((prev) => ({ ...prev, [key]: '' }));
     await load();
   };
 
@@ -631,7 +632,9 @@ export function AdminDashboardPage() {
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Monthly Price (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Monthly Price (₹, Incl. 18% GST · SAC 998314)
+                        </label>
                         <input
                           type="number"
                           min={0}

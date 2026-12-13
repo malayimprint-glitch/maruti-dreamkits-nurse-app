@@ -12,6 +12,7 @@ import type { AuthenticatedRequest } from '../middleware/auth.middleware';
 import { analyzeDocumentWithGemini, evaluateScreeningWithGemini } from '../services/ai.service';
 import { formatAssignmentSummaryForRole } from '../services/assignment.service';
 import { addAuditLog, addNotification } from '../services/audit.service';
+import { getNursePhase7Summary } from './network.controller';
 import { appendUserConsent } from './privacy.controller';
 import {
   buildVerificationRulesMap,
@@ -254,6 +255,7 @@ export const getNurseOverview = asyncHandler(async (req: AuthenticatedRequest, r
     platformSettings,
     verificationRules,
     completion,
+    phase7: getNursePhase7Summary(userId),
   });
 });
 

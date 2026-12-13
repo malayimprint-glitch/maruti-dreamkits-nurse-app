@@ -4,15 +4,37 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+function disableHmrClientWsPlugin() {
+  return {
+    name: 'disable-hmr-client-ws',
+    apply: 'serve' as const,
+    transform(code: string, id: string) {
+      if (id.includes('vite/dist/client/client.mjs') || id.endsWith('/@vite/client')) {
+        return code
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR disabled: skip WebSocket connection */'
+          )
+          .replace(
+            'throw new Error("send was called before connect")',
+            'return'
+          );
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
   base: '/',
   plugins: [
+    disableHmrClientWsPlugin(),
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
       devOptions: {
-        enabled: true,
+        enabled: false,
       },
       includeAssets: [
         'apple-touch-icon.png',
@@ -62,7 +84,8 @@ export default defineConfig({
         runtimeCaching: [
           {
             // SECURITY: Never cache authentication, PII, private documents, or patient records
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/') || url.hostname.endsWith('.supabase.co'),
             handler: 'NetworkOnly',
           },
           {
@@ -101,5 +124,6 @@ export default defineConfig({
     host: '0.0.0.0',
     port: Number(process.env.PORT || 3000),
     hmr: false,
+    ws: false,
   },
 });

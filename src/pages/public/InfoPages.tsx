@@ -20,15 +20,15 @@ export function AboutUsPage() {
       <div className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
         <div className="max-w-3xl">
           <p className="text-sm font-semibold text-[#C96B4B]">
-            {tr('About Maruti Dreamkits', 'मारुति ड्रीमकिट्स के बारे में')}
+            {tr('About Maruti Dreamkits Nurse Portal', 'मारुति ड्रीमकिट्स नर्स पोर्टल के बारे में')}
           </p>
           <h1 className="mt-2 font-editorial text-3xl font-semibold text-[#232B26] sm:text-4xl [text-wrap:balance]">
-            {tr('Respectful Home Nursing for Nurses and Indian Families', 'नर्सों और भारतीय परिवारों के लिए सम्मानजनक होम नर्सिंग')}
+            {tr('A dedicated platform built exclusively for Indian Nurses', 'भारतीय नर्सों के लिए समर्पित होम-नर्सिंग पोर्टल')}
           </h1>
           <p className="mt-3 text-[16px] leading-[1.65] text-[#4C5A52]">
             {tr(
-              'Maruti Dreamkits connects caring, verified nursing professionals with families seeking dependable medical and daily care at home — with transparent verification and guided introductions at every step.',
-              'मारुति ड्रीमकिट्स सत्यापित और संवेदनशील नर्सों को उन परिवारों से जोड़ता है जिन्हें घर पर भरोसेमंद देखभाल चाहिए — पारदर्शी सत्यापन और सुरक्षित इंटरव्यू के साथ।'
+              'This portal is built exclusively for nurses and caregivers joining Maruti Dreamkits for verified, respectful home-care assignments. Families looking for homecare services can book directly on our main website at marutidreamkits.com.',
+              'यह पोर्टल केवल मारुति ड्रीमकिट्स से जुड़ने वाली नर्सों और केयरगिवर्स के लिए है। होमकेयर सेवाओं के लिए परिवार हमारी मुख्य वेबसाइट marutidreamkits.com पर जा सकते हैं।'
             )}
           </p>
         </div>
@@ -61,21 +61,23 @@ export function AboutUsPage() {
               <HeartPulse className="h-5 w-5" />
             </span>
             <h2 className="mt-4 font-editorial text-xl font-semibold text-[#232B26]">
-              {tr('For Families & Patients', 'परिवारों और मरीजों के लिए')}
+              {tr('Need Homecare for Your Family?', 'परिवार के लिए होमकेयर चाहिए?')}
             </h2>
             <p className="mt-2 text-[15px] leading-relaxed text-[#4C5A52]">
               {tr(
-                'Confidential Admin-managed homecare coordination matching patient care needs with vetted nursing professionals across India.',
-                'भारत भर में मरीजों की ज़रूरतों के अनुसार सत्यापित नर्सों से जुड़ने के लिए गोपनीय और विश्वसनीय एडमिन समन्वय।'
+                'This portal is exclusively for Nurses. For elderly care, post-surgery recovery, or hiring a verified nurse at home, please visit our main homecare website.',
+                'यह पोर्टल केवल नर्सों के लिए है। बुजुर्ग देखभाल, पोस्ट-सर्जरी रिकवरी या घर के लिए सत्यापित नर्स बुक करने हेतु कृपया हमारी मुख्य वेबसाइट पर जाएं।'
               )}
             </p>
-            <Link
-              href="/homecare-services"
+            <a
+              href="https://marutidreamkits.com/"
+              target="_blank"
+              rel="noopener noreferrer"
               className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-[#214C38] underline-offset-4 hover:underline"
             >
-              {tr('Explore Homecare Services', 'होमकेयर सेवाएं देखें')}
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+              {tr('Go to marutidreamkits.com', 'marutidreamkits.com पर जाएं')}
+              <ExternalLink className="h-4 w-4" />
+            </a>
           </SurfaceCard>
         </div>
 
@@ -160,23 +162,25 @@ export function ContactHelpPage() {
                 <HeartPulse className="h-5 w-5" />
               </span>
               <h2 className="mt-4 font-editorial text-xl font-semibold text-[#232B26]">
-                {tr('Families & Patients', 'परिवार और मरीज')}
+                {tr('Looking for Homecare Services?', 'परिवार के लिए होमकेयर चाहिए?')}
               </h2>
               <p className="mt-2 text-[15px] leading-relaxed text-[#4C5A52]">
                 {tr(
-                  'Looking for home nursing, elderly care, post-surgery recovery, or specialised nursing? Submit a confidential care enquiry for Admin coordination.',
-                  'होम नर्सिंग, बुजुर्ग देखभाल, पोस्ट-सर्जरी रिकवरी या विशेष देखभाल चाहिए? गोपनीय अनुरोध भेजें।'
+                  'This platform is exclusively for Nurses. If you are looking for home nursing, elderly care, or post-surgery recovery support for your family, please visit marutidreamkits.com.',
+                  'यह पोर्टल केवल नर्सों के लिए है। यदि आपको अपने परिवार के लिए होम नर्सिंग, बुजुर्ग देखभाल या पोस्ट-सर्जरी सहायता चाहिए, तो कृपया marutidreamkits.com पर जाएं।'
                 )}
               </p>
             </div>
             <div className="mt-6">
-              <Link
-                href="/homecare-services#care-enquiry"
+              <a
+                href="https://marutidreamkits.com/"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex h-11 items-center gap-2 rounded-full bg-[#214C38] px-5 text-sm font-bold text-white hover:bg-[#193A2B]"
               >
-                {tr('Submit Care Enquiry', 'देखभाल अनुरोध भेजें')}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+                {tr('Go to marutidreamkits.com', 'marutidreamkits.com पर जाएं')}
+                <ExternalLink className="h-4 w-4" />
+              </a>
             </div>
           </SurfaceCard>
         </div>
@@ -220,11 +224,11 @@ export function PrivacyPolicyPage() {
         </div>
         <SurfaceCard className="space-y-4 rounded-[24px] border-[#E6E0D6] p-6 text-[15px] leading-relaxed text-[#4C5A52]">
           <div>
-            <h2 className="font-editorial text-lg font-semibold text-[#232B26]">1. Family & Patient Confidentiality</h2>
+            <h2 className="font-editorial text-lg font-semibold text-[#232B26]">1. Dedicated Nurse Portal Confidentiality</h2>
             <p className="mt-1">
-              Information submitted via the Homecare Services enquiry form—including contact numbers, localities, and
-              patient care requirements—is stored confidentially and restricted strictly to authorised Maruti Dreamkits
-              Admin coordinators. It is never published publicly or shared directly with nurses without authorisation.
+              This platform is operated exclusively for Maruti Dreamkits nurses and verification staff. Nurse contact
+              details, uploaded documents, and assignment logs are restricted to authorised coordinators and are never
+              published publicly. Families seeking homecare services are served at marutidreamkits.com.
             </p>
           </div>
           <div>
@@ -251,11 +255,11 @@ export function TermsOfUsePage() {
         </div>
         <SurfaceCard className="space-y-4 rounded-[24px] border-[#E6E0D6] p-6 text-[15px] leading-relaxed text-[#4C5A52]">
           <div>
-            <h2 className="font-editorial text-lg font-semibold text-[#232B26]">1. Admin-Managed Coordination</h2>
+            <h2 className="font-editorial text-lg font-semibold text-[#232B26]">1. Nurses-Only Admin-Managed Platform</h2>
             <p className="mt-1">
-              Maruti Dreamkits operates an Admin-managed homecare marketplace. Submitting a nurse application or family
-              care enquiry does not automatically confirm a duty or booking; assignments are confirmed only after
-              eligibility review and mutual agreement.
+              This portal is exclusively for nurses registering with Maruti Dreamkits. Submitting a nurse application
+              does not automatically confirm a duty; assignments are confirmed only after eligibility review, Admin
+              coordination, and mutual agreement. Families seeking homecare services should visit marutidreamkits.com.
             </p>
           </div>
           <div>

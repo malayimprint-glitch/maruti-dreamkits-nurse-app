@@ -2,22 +2,44 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { initDatabase } from './server/db';
 import { apiNotFoundHandler, errorHandler } from './server/middleware/error.middleware';
-import { apiRouter } from './server/routes';
+import { supabaseApiRouter } from './server/routes/supabase-api.routes';
+
+// Load local .env file into process.env if not already provided by the host runtime
+function loadLocalEnv() {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const key = trimmed.slice(0, eq).trim();
+      const value = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+      if (key && !(key in process.env)) {
+        process.env[key] = value;
+      }
+    }
+  } catch {
+    // Non-fatal; rely on process.env
+  }
+}
+
+loadLocalEnv();
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 async function startServer() {
-  // Initialize SQLite, run versioned migrations safely, and seed sample data if empty
-  initDatabase();
+  // Local SQLite (better-sqlite3) and local private_uploads/ are switched off.
+  // All persistent data and private KYC files use shared Supabase PostgreSQL v2 + Supabase Storage (nurse-kyc-docs).
 
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Security headers (kept iframe-friendly for preview; never sets wildcard CORS)
   const allowedOrigins = new Set(
     String(process.env.ALLOWED_ORIGINS || '')
       .split(',')
@@ -73,8 +95,8 @@ async function startServer() {
   app.use(express.json({ limit: '4mb' }));
   app.use(express.urlencoded({ extended: true, limit: '4mb' }));
 
-  // Modular API routes
-  app.use('/api', apiRouter);
+  // Stateless API routes (metadata, health, legal config, and JWT-verified AI helpers)
+  app.use('/api', supabaseApiRouter);
 
   // Consistent 404 & error formatting for /api/*
   app.use('/api', apiNotFoundHandler);
@@ -83,7 +105,7 @@ async function startServer() {
   // Vite dev middleware or production dist static serving
   if (!IS_PROD) {
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -101,7 +123,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Maruti Dreamkits Nurse Portal server running on http://0.0.0.0:${PORT}`);
+    console.log(`Maruti Dreamkits Nurse Portal server (Supabase PostgreSQL v2 mode) running on http://0.0.0.0:${PORT}`);
   });
 }
 

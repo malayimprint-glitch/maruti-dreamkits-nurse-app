@@ -5,23 +5,30 @@ import {
   ArrowRight,
   Award,
   Bell,
+  BookOpen,
   BriefcaseMedical,
   CalendarCheck2,
+  CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   FileCheck2,
   FileText,
+  Gift,
   HelpCircle,
   Info,
   Loader2,
   MessageSquare,
+  Share2,
   ShieldCheck,
+  Sparkles,
   Stethoscope,
   UserRound,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
 import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { GstPriceBreakdownStrip, Rule46TaxInvoiceCard } from '@/components/GstInvoiceCard';
 import { apiRequest } from '@/lib/api';
+import { ENABLE_EXTRAS } from '@/lib/features';
 import { useLanguage } from '@/context/language-context';
 
 export function NurseDashboardPage() {
@@ -29,7 +36,8 @@ export function NurseDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeModal, setActiveModal] = useState<'readiness' | 'verification' | 'plan' | null>(null);
+  const [activeModal, setActiveModal] = useState<'readiness' | 'verification' | 'plan' | 'achievements' | null>(null);
+  const [showProInvoice, setShowProInvoice] = useState(false);
   const [selectedOffer, setSelectedOffer] = useState<any>(null);
 
   const load = useCallback(async () => {
@@ -91,6 +99,7 @@ export function NurseDashboardPage() {
     assignments = [],
     entitlement,
     subscriptionStatus = 'Nurse Free',
+    phase7,
   } = data;
   const status: string = profile.application_status;
   const feeAmount = badge?.fee_amount ?? data.platformSettings?.verified_badge_fee_inr ?? 500;
@@ -449,7 +458,7 @@ export function NurseDashboardPage() {
               <div className="mt-1">
                 <StatusBadge status={badge?.badge_status || 'Not Available'} />
               </div>
-              <p className="mt-1 text-[10px] text-[#5A6C62]">Optional ₹{feeAmount} check</p>
+              <p className="mt-1 text-[10px] text-[#5A6C62]">Optional ₹{feeAmount} (Incl. 18% GST)</p>
             </Link>
 
             <button
@@ -629,6 +638,102 @@ export function NurseDashboardPage() {
           </Link>
         </div>
 
+        {/* Phase 7: Compact Availability, DreamCare Rewards, Referrals, Learning & Achievements Strip */}
+        {ENABLE_EXTRAS && phase7 && (
+          <SurfaceCard className="p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#4A5A52]">
+                {tr('Availability, Rewards & Growth', 'उपलब्धता, रिवॉर्ड्स और लर्निंग')}
+              </p>
+              <Link href="/nurse/availability" className="text-xs font-semibold text-[#214C38] hover:underline">
+                {tr('Manage availability →', 'उपलब्धता अपडेट करें →')}
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              <Link
+                href="/nurse/availability"
+                className="flex flex-col justify-between rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3 transition-colors hover:border-[#214C38]/50"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-[#29332D]">{tr('My Availability', 'मेरी उपलब्धता')}</span>
+                  <CalendarClock className="h-4 w-4 text-[#214C38]" />
+                </div>
+                <div className="mt-2">
+                  <StatusBadge status={phase7.availability?.status || 'Temporarily Unavailable'} />
+                </div>
+                <p className="mt-1.5 text-[10px] text-[#5A6C62]">
+                  {phase7.availability?.updated_at
+                    ? `Updated ${new Date(phase7.availability.updated_at).toLocaleDateString()}`
+                    : 'Tap to confirm schedule'}
+                </p>
+              </Link>
+
+              <Link
+                href="/nurse/rewards"
+                className="flex flex-col justify-between rounded-xl border border-[#DCE8DF] bg-[#E4F1E7]/50 p-3 transition-colors hover:border-[#214C38]/50"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-[#29332D]">{tr('DreamCare Rewards', 'ड्रीमकेयर रिवॉर्ड्स')}</span>
+                  <Gift className="h-4 w-4 text-[#214C38]" />
+                </div>
+                <p className="mt-2 font-mono text-lg font-extrabold text-[#214C38] tabular-nums">
+                  {phase7.rewards?.approvedPoints ?? 0} <span className="text-[11px] font-semibold">pts</span>
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#4A5A52]">
+                  {phase7.rewards?.pendingPoints > 0
+                    ? `${phase7.rewards.pendingPoints} pts pending review`
+                    : phase7.rewards?.activeCycle?.title || 'Bi-monthly cycle'}
+                </p>
+              </Link>
+
+              <Link
+                href="/nurse/referrals"
+                className="flex flex-col justify-between rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3 transition-colors hover:border-[#214C38]/50"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-[#29332D]">{tr('Referrals', 'रेफरल')}</span>
+                  <Share2 className="h-4 w-4 text-[#214C38]" />
+                </div>
+                <p className="mt-2 font-mono text-sm font-extrabold text-[#214C38] truncate">
+                  {phase7.referrals?.referralCode || tr('On Approval', 'स्वीकृति पर')}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#5A6C62]">
+                  {phase7.referrals?.totalReferred ?? 0} referred • {phase7.referrals?.eligibleCount ?? 0} verified
+                </p>
+              </Link>
+
+              <Link
+                href="/nurse/learning"
+                className="flex flex-col justify-between rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3 transition-colors hover:border-[#214C38]/50"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-[#29332D]">{tr('Learning Centre', 'लर्निंग सेंटर')}</span>
+                  <BookOpen className="h-4 w-4 text-[#214C38]" />
+                </div>
+                <p className="mt-2 font-mono text-lg font-extrabold text-[#214C38] tabular-nums">
+                  {phase7.learning?.completedModules ?? 0}/{phase7.learning?.totalModules ?? 0}
+                </p>
+                <p className="mt-0.5 text-[10px] text-[#5A6C62]">Short practical guides</p>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal('achievements')}
+                className="col-span-2 flex flex-col justify-between rounded-xl border border-[#EADBC8] bg-[#FCF4E8]/70 p-3 text-left transition-colors hover:border-amber-600/40 sm:col-span-1 cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold text-[#29332D]">{tr('Achievements', 'उपलब्धियां')}</span>
+                  <Sparkles className="h-4 w-4 text-amber-700" />
+                </div>
+                <p className="mt-2 font-mono text-lg font-extrabold text-amber-800 tabular-nums">
+                  {(phase7.recentAchievements || []).length}
+                </p>
+                <p className="mt-0.5 text-[10px] text-amber-900/80">Tap to view recent</p>
+              </button>
+            </div>
+          </SurfaceCard>
+        )}
+
         {/* Onboarding Checklist + Quick Links */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <SurfaceCard className="p-5 lg:col-span-8">
@@ -709,15 +814,17 @@ export function NurseDashboardPage() {
                   </span>
                   <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
                 </Link>
-                <Link
-                  href="/nurse/community"
-                  className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
-                >
-                  <span className="flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4 text-[#214C38]" /> {tr('Nurse Community', 'नर्स कम्युनिटी')}
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
-                </Link>
+                {ENABLE_EXTRAS && (
+                  <Link
+                    href="/nurse/community"
+                    className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
+                  >
+                    <span className="flex items-center gap-2">
+                      <MessageSquare className="h-4 w-4 text-[#214C38]" /> {tr('Nurse Community', 'नर्स कम्युनिटी')}
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-[#8EAA91]" />
+                  </Link>
+                )}
                 <Link
                   href="/nurse/privacy-settings"
                   className="flex items-center justify-between rounded-xl border border-[#DCE8DF] px-3.5 py-2.5 text-sm font-semibold text-[#29332D] hover:bg-[#F8F7F1]"
@@ -915,14 +1022,17 @@ export function NurseDashboardPage() {
         </div>
       </ModalSheet>
 
-      {/* Contextual Modal 3: Subscription Entitlement Rules */}
+      {/* Contextual Modal 3: Subscription Entitlement Rules + GST Breakdown & Rule 46 Invoice */}
       <ModalSheet
         open={activeModal === 'plan'}
-        onClose={() => setActiveModal(null)}
+        onClose={() => {
+          setActiveModal(null);
+          setShowProInvoice(false);
+        }}
         title="Subscription Plan & Application Allowance"
         subtitle={entitlement?.planName || subscriptionStatus}
       >
-        <div className="space-y-3 text-xs text-[#4A5A52]">
+        <div className="space-y-3.5 text-xs text-[#4A5A52]">
           <div className="rounded-xl border border-[#D4E2D7] bg-[#E4F1E7]/50 p-3.5">
             <p className="font-bold text-[#214C38]">
               {entitlement
@@ -935,13 +1045,44 @@ export function NurseDashboardPage() {
               <p className="mt-1">Monthly counter resets automatically on {entitlement.resetsOnLabel} (IST).</p>
             )}
           </div>
+
+          <GstPriceBreakdownStrip
+            label="Nurse Pro Plan (Monthly)"
+            grossAmountInr={299}
+            sacCode="998314"
+            placeOfSupplyState={profile?.state || 'Delhi'}
+          />
+
           <ul className="space-y-1.5 pl-4 list-disc">
             <li>Browsing eligible masked care opportunities is always free and unlimited.</li>
             <li>Every submitted application (including withdrawn or not-selected applications) counts toward the monthly allowance.</li>
             <li>Submitting an application is an expression of interest managed by Admin and is not a confirmed job.</li>
             <li>Paid plans never bypass document verification, police checks, or clinical skill approval.</li>
           </ul>
-          <div className="flex justify-end pt-2">
+
+          {showProInvoice && (
+            <Rule46TaxInvoiceCard
+              planTitle="Nurse Pro Plan (Monthly Subscription)"
+              description="Unlimited monthly duty applications & priority care opportunity alerts"
+              sacCode="998314"
+              grossAmountInr={299}
+              recipientName={user?.full_name || 'Registered Nurse'}
+              recipientEmail={user?.email || ''}
+              defaultState={profile?.state || 'Delhi'}
+              paymentStatus={
+                entitlement?.planCode === 'pro' ? 'Active Subscription' : 'Tax Invoice Preview (Pre-Activation)'
+              }
+            />
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowProInvoice((prev) => !prev)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#C5DEC9] bg-white px-4 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7] cursor-pointer"
+            >
+              {showProInvoice ? 'Hide Tax Invoice' : 'View Rule 46 Tax Invoice'}
+            </button>
             <Link
               href="/nurse/duties?tab=opportunities"
               onClick={() => setActiveModal(null)}
@@ -986,6 +1127,59 @@ export function NurseDashboardPage() {
           </div>
         )}
       </ModalSheet>
+
+      {/* Contextual Modal 5: Recent Achievements (Rewards + Learning Milestones) */}
+      {ENABLE_EXTRAS && (
+      <ModalSheet
+        open={activeModal === 'achievements'}
+        onClose={() => setActiveModal(null)}
+        title="Recent Achievements & Recognitions"
+        subtitle="Verified DreamCare Rewards recognitions and completed Learning Centre guides."
+      >
+        <div className="space-y-3 text-xs">
+          {!phase7?.recentAchievements || phase7.recentAchievements.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#D4E2D7] bg-[#F8F7F1] p-5 text-center text-[#4A5A52]">
+              No achievements logged yet. Complete a short Learning Centre guide or keep your verified duties punctual to earn recognition.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {phase7.recentAchievements.map((ach: any, idx: number) => (
+                <div key={idx} className="flex items-start justify-between gap-3 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+                  <div>
+                    <p className="font-bold text-[#29332D]">{ach.title}</p>
+                    <p className="text-[11px] text-[#4A5A52]">
+                      {ach.subtitle} • {ach.achieved_at ? new Date(ach.achieved_at).toLocaleDateString() : ''}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {Number(ach.points || 0) > 0 && (
+                      <p className="font-mono font-bold text-[#214C38]">+{ach.points} pts</p>
+                    )}
+                    <StatusBadge status={ach.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Link
+              href="/nurse/learning"
+              onClick={() => setActiveModal(null)}
+              className="inline-flex h-9 items-center rounded-xl border border-[#DCE8DF] bg-white px-3.5 font-semibold text-[#214C38]"
+            >
+              Learning Centre
+            </Link>
+            <Link
+              href="/nurse/rewards"
+              onClick={() => setActiveModal(null)}
+              className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#214C38] px-3.5 font-semibold text-white"
+            >
+              DreamCare Rewards <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      </ModalSheet>
+      )}
     </WorkspaceShell>
   );
 }
