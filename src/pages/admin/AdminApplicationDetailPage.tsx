@@ -26,6 +26,7 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '@/components/ui-kit';
+import { OralCompetencyAdvisoryCard } from '@/components/OralCompetencyAdvisoryCard';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
@@ -1137,58 +1138,75 @@ export function AdminApplicationDetailPage() {
             </div>
 
             {!screening ? (
-              <p className="text-sm text-slate-500">This nurse has not completed the 10-question clinical safety screening yet.</p>
+              <p className="text-sm text-slate-500">
+                This nurse has not completed the Oral Clinical Competency or 10-question clinical safety screening yet.
+              </p>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Combined Score</p>
-                    <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D]">{screening.knowledge_score}%</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Objective MCQ</p>
-                    <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D]">{screening.mcq_score}%</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Safety Awareness</p>
-                    <p className="mt-1 text-sm font-bold text-[#172B4D]">{screening.safety_rating}</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">Communication</p>
-                    <p className="mt-1 text-sm font-bold text-[#172B4D]">{screening.communication_rating}</p>
-                  </div>
-                </div>
+                {screening.completed_at ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs text-slate-500">Combined Score</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D]">{screening.knowledge_score}%</p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs text-slate-500">Objective MCQ</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-[#172B4D]">
+                          {screening.mcq_score ?? screening.knowledge_score}%
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs text-slate-500">Safety Awareness</p>
+                        <p className="mt-1 text-sm font-bold text-[#172B4D]">{screening.safety_rating}</p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-xs text-slate-500">Communication</p>
+                        <p className="mt-1 text-sm font-bold text-[#172B4D]">{screening.communication_rating}</p>
+                      </div>
+                    </div>
 
-                <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-[#172B4D]">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">AI Advisory Summary</p>
-                  <p className="mt-1.5 leading-relaxed">{screening.admin_brief}</p>
-                </div>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-[#172B4D]">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">AI Advisory Summary</p>
+                      <p className="mt-1.5 leading-relaxed">{screening.admin_brief}</p>
+                    </div>
 
-                {screening.risk_flags?.length > 0 && (
-                  <InlineNotice tone="warning" title="Detected Safety Flags">
-                    <ul className="space-y-1">
-                      {screening.risk_flags.map((f: string, idx: number) => (
-                        <li key={idx}>• {f}</li>
-                      ))}
-                    </ul>
-                  </InlineNotice>
+                    {screening.risk_flags?.length > 0 && (
+                      <InlineNotice tone="warning" title="Detected Safety Flags">
+                        <ul className="space-y-1">
+                          {screening.risk_flags.map((f: string, idx: number) => (
+                            <li key={idx}>• {f}</li>
+                          ))}
+                        </ul>
+                      </InlineNotice>
+                    )}
+
+                    {screening.knowledge_gaps?.length > 0 && (
+                      <InlineNotice tone="info" title="Detected Knowledge Gaps">
+                        <ul className="space-y-1">
+                          {screening.knowledge_gaps.map((g: string, idx: number) => (
+                            <li key={idx}>• {g}</li>
+                          ))}
+                        </ul>
+                      </InlineNotice>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-[#5A6C62]">
+                    The 10-question written safety screening is not yet submitted, while oral competency records are shown below.
+                  </p>
                 )}
 
-                {screening.knowledge_gaps?.length > 0 && (
-                  <InlineNotice tone="info" title="Detected Knowledge Gaps">
-                    <ul className="space-y-1">
-                      {screening.knowledge_gaps.map((g: string, idx: number) => (
-                        <li key={idx}>• {g}</li>
-                      ))}
-                    </ul>
-                  </InlineNotice>
+                {/* Oral Clinical Competency Breakdown (Suctioning, Catheter, Ryles/NG Tube) */}
+                {screening.oral_competency && (
+                  <OralCompetencyAdvisoryCard oral={screening.oral_competency} showTranscripts />
                 )}
 
                 <form onSubmit={(e) => void handleScreeningReviewSubmit(e)} className="space-y-3 border-t border-slate-200 pt-4">
-                  <h3 className="text-sm font-bold text-[#172B4D]">Human Reviewer Sign-Off</h3>
+                  <h3 className="text-sm font-bold text-[#29332D]">Human Reviewer Sign-Off</h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Reviewer Status</label>
+                      <label className="mb-1 block text-xs font-semibold text-[#29332D]">Reviewer Status</label>
                       <select
                         value={screeningReview.reviewer_status}
                         onChange={(e) => setScreeningReview({ ...screeningReview, reviewer_status: e.target.value })}
@@ -1201,7 +1219,7 @@ export function AdminApplicationDetailPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Further Action Required (Optional)</label>
+                      <label className="mb-1 block text-xs font-semibold text-[#29332D]">Further Action Required (Optional)</label>
                       <input
                         type="text"
                         value={screeningReview.further_action_required}
@@ -1211,7 +1229,7 @@ export function AdminApplicationDetailPage() {
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Reviewer Remarks *</label>
+                      <label className="mb-1 block text-xs font-semibold text-[#29332D]">Reviewer Remarks *</label>
                       <textarea
                         rows={2}
                         required
@@ -1225,7 +1243,7 @@ export function AdminApplicationDetailPage() {
                   <button
                     type="submit"
                     disabled={screeningReviewBusy}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white hover:bg-[#193B2B] cursor-pointer"
                   >
                     {screeningReviewBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Save Screening Review

@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useSearch } from 'wouter';
 import {
   AlertTriangle,
   Award,
@@ -31,6 +31,7 @@ import {
 import { ServiceAreaMap, type SelectedLocation } from '@/components/maps/ServiceAreaMap';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { AdminSummaryTabs } from '@/pages/admin/AdminDashboardAndListPages';
 
 interface MatchReportState {
   dutyId: number;
@@ -60,8 +61,26 @@ interface MatchReportState {
 export function AdminDutiesPage() {
   const { user, meta } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const searchString = useSearch();
 
-  const [viewTab, setViewTab] = useState<'opportunities' | 'applications' | 'assignments'>('opportunities');
+  const resolveDutyTab = (qs: string): 'opportunities' | 'applications' | 'assignments' => {
+    const q = new URLSearchParams(qs).get('tab');
+    if (q === 'assignments' || q === 'applications' || q === 'opportunities') return q;
+    return 'opportunities';
+  };
+
+  const [viewTab, setViewTab] = useState<'opportunities' | 'applications' | 'assignments'>(() =>
+    resolveDutyTab(searchString || (typeof window !== 'undefined' ? window.location.search : ''))
+  );
+  const [summaryMetrics, setSummaryMetrics] = useState<any>(null);
+
+  useEffect(() => {
+    const q = new URLSearchParams(searchString).get('tab');
+    if (q === 'assignments' || q === 'applications' || q === 'opportunities') {
+      setViewTab(q);
+    }
+  }, [searchString]);
+
   const [duties, setDuties] = useState<any[]>([]);
   const [applications, setApplications] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
@@ -184,22 +203,26 @@ export function AdminDutiesPage() {
         if (appStatusFilter !== 'All') appParams.set('status', appStatusFilter);
         if (appSearch.trim()) appParams.set('q', appSearch.trim());
 
-        const [dutiesRes, appsRes, asgRes] = await Promise.all([
+        const [dutiesRes, appsRes, asgRes, metricsRes] = await Promise.all([
           apiRequest('/api/admin/duties'),
           apiRequest(`/api/admin/marketplace/applications${appParams.toString() ? `?${appParams.toString()}` : ''}`),
           apiRequest('/api/assignments'),
+          apiRequest('/api/admin/metrics'),
         ]);
         setDuties(dutiesRes.duties || []);
         setApplications(appsRes.applications || []);
         setAssignments(asgRes.assignments || []);
+        setSummaryMetrics(metricsRes.metrics || null);
       } else {
-        const [dutiesRes, asgRes] = await Promise.all([
+        const [dutiesRes, asgRes, metricsRes] = await Promise.all([
           apiRequest('/api/admin/duties'),
           apiRequest('/api/assignments'),
+          apiRequest('/api/admin/metrics'),
         ]);
         setDuties(dutiesRes.duties || []);
         setApplications([]);
         setAssignments(asgRes.assignments || []);
+        setSummaryMetrics(metricsRes.metrics || null);
       }
     } catch (err: any) {
       setNotice({ tone: 'error', text: err?.message || 'Unable to load care opportunities.' });
@@ -809,7 +832,7 @@ export function AdminDutiesPage() {
                   setViewTab('opportunities');
                   setShowCreate((v) => !v);
                 }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-sm font-bold text-white hover:bg-[#193B2B] cursor-pointer"
               >
                 <Plus className="h-4 w-4" /> {showCreate ? 'Close Form' : 'New Care Opportunity'}
               </button>
@@ -817,15 +840,21 @@ export function AdminDutiesPage() {
           }
         />
 
+        {/* Shared Top Summary Tabs with Live Counts */}
+        <AdminSummaryTabs
+          metrics={summaryMetrics}
+          activeTab={viewTab === 'assignments' ? 'active_assignments' : 'open_requests'}
+        />
+
         {/* Workspace Switcher */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap gap-2 border-b border-[#DCE8DF] pb-3">
           <button
             type="button"
             onClick={() => setViewTab('opportunities')}
-            className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
+            className={`min-h-[40px] rounded-xl border px-4 text-xs font-bold transition-colors cursor-pointer ${
               viewTab === 'opportunities'
-                ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                ? 'border-[#214C38] bg-[#214C38] text-white'
+                : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
             }`}
           >
             Care Opportunities & Two-Stage Matching ({duties.length})
@@ -834,10 +863,10 @@ export function AdminDutiesPage() {
             <button
               type="button"
               onClick={() => setViewTab('applications')}
-              className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
+              className={`min-h-[40px] rounded-xl border px-4 text-xs font-bold transition-colors cursor-pointer ${
                 viewTab === 'applications'
-                  ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                  : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                  ? 'border-[#214C38] bg-[#214C38] text-white'
+                  : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
               }`}
             >
               Nurse Applications & Formal Offers ({applications.length})
@@ -847,10 +876,10 @@ export function AdminDutiesPage() {
           <button
             type="button"
             onClick={() => setViewTab('assignments')}
-            className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
+            className={`min-h-[40px] rounded-xl border px-4 text-xs font-bold transition-colors cursor-pointer ${
               viewTab === 'assignments'
-                ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                ? 'border-[#214C38] bg-[#214C38] text-white'
+                : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
             }`}
           >
             Confirmed Assignments & Care Oversight ({assignments.length})

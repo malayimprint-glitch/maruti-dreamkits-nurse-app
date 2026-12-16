@@ -1,25 +1,139 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import {
   AlertTriangle,
   ArrowRight,
-  Award,
   BriefcaseMedical,
+  CheckCircle2,
   ClipboardCheck,
+  Clock,
+  ExternalLink,
+  Eye,
+  FileText,
   Loader2,
+  MapPin,
+  RotateCcw,
   Save,
   Search,
   Settings2,
   ShieldCheck,
+  Stethoscope,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
-import { InlineNotice, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { OralCompetencyAdvisoryCard } from '@/components/OralCompetencyAdvisoryCard';
 import { useAuth } from '@/context/auth-context';
-import { apiRequest } from '@/lib/api';
+import { useLanguage } from '@/context/language-context';
+import { apiRequest, fetchAuthorizedBlobUrl } from '@/lib/api';
+
+type AdminTopTabKey = 'pending' | 'approved' | 'open_requests' | 'active_assignments';
+
+export function AdminSummaryTabs({
+  metrics,
+  activeTab,
+  onSelectTab,
+}: {
+  metrics: any;
+  activeTab?: AdminTopTabKey | null;
+  onSelectTab?: (tab: AdminTopTabKey) => void;
+}) {
+  const { tr } = useLanguage();
+  const [, navigate] = useLocation();
+
+  const pendingCount = (metrics?.profilesUnderReview ?? 0) + (metrics?.correctionRequests ?? 0);
+  const approvedCount = metrics?.approvedNurses ?? 0;
+  const openRequestsCount = metrics?.openCareOpportunities ?? 0;
+  const activeAssignmentsCount = metrics?.activeAssignments ?? metrics?.confirmedAssignments ?? 0;
+
+  const tabs: {
+    key: AdminTopTabKey;
+    label: string;
+    count: number;
+    icon: typeof Clock;
+    href: string;
+  }[] = [
+    {
+      key: 'pending',
+      label: tr('Pending Verification', 'सत्यापन लंबित'),
+      count: pendingCount,
+      icon: Clock,
+      href: '/admin/applications?tab=pending',
+    },
+    {
+      key: 'approved',
+      label: tr('Approved & Available', 'स्वीकृत एवं उपलब्ध'),
+      count: approvedCount,
+      icon: CheckCircle2,
+      href: '/admin/applications?tab=approved',
+    },
+    {
+      key: 'open_requests',
+      label: tr('Open Care Requests', 'खुले केयर अनुरोध'),
+      count: openRequestsCount,
+      icon: BriefcaseMedical,
+      href: '/admin/duties',
+    },
+    {
+      key: 'active_assignments',
+      label: tr('Active Assignments', 'सक्रिय असाइनमेंट'),
+      count: activeAssignmentsCount,
+      icon: Stethoscope,
+      href: '/admin/duties?tab=assignments',
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      {tabs.map((item) => {
+        const Icon = item.icon;
+        const isActive = activeTab === item.key;
+        const handleClick = () => {
+          if (onSelectTab && (item.key === 'pending' || item.key === 'approved')) {
+            onSelectTab(item.key);
+          } else {
+            navigate(item.href);
+          }
+        };
+        return (
+          <button
+            key={item.key}
+            type="button"
+            onClick={handleClick}
+            className={`flex min-h-[60px] items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+              isActive
+                ? 'border-[#214C38] bg-[#214C38] text-white shadow-sm'
+                : 'border-[#DCE8DF] bg-white text-[#29332D] hover:border-[#8EAA91] hover:bg-[#F8F7F1]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                  isActive ? 'bg-white/15 text-white' : 'bg-[#E4F1E7] text-[#214C38]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+              </div>
+              <span className="truncate text-xs font-bold sm:text-sm">{item.label}</span>
+            </div>
+            <span
+              className={`shrink-0 rounded-lg px-2.5 py-1 font-mono text-sm font-extrabold tabular-nums ${
+                isActive ? 'bg-white text-[#214C38]' : 'bg-[#F8F7F1] text-[#214C38]'
+              }`}
+            >
+              {item.count}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function AdminDashboardPage() {
   const { user } = useAuth();
+  const { tr } = useLanguage();
   const isAdmin = user?.role === 'admin';
   const [data, setData] = useState<any>(null);
   const [support, setSupport] = useState<any[]>([]);
@@ -268,29 +382,43 @@ export function AdminDashboardPage() {
     <WorkspaceShell>
       <div className="space-y-6">
         <SectionHeader
-          title={isAdmin ? 'Admin Operations Overview' : 'Clinical Reviewer Overview'}
+          title={
+            isAdmin
+              ? tr('Admin Operations Console', 'एडमिन संचालन कंसोल')
+              : tr('Clinical Reviewer Console', 'क्लिनिकल समीक्षक कंसोल')
+          }
           subtitle={
             isAdmin
-              ? 'Live SQLite metrics across nurse registrations, verification queues, care opportunities, matching shortlists, duty offers, and confirmed assignments.'
-              : 'Live nurse verification queue, high-risk care opportunity reviews, clinical screening alerts, and competency assessment pipeline.'
+              ? tr(
+                  'Live Supabase PostgreSQL v2 operations across nurse verifications, open care requests, duty offers, and active homecare assignments.',
+                  'नर्स सत्यापन, खुले केयर अनुरोध, ड्यूटी ऑफ़र और सक्रिय होमकेयर असाइनमेंट का लाइव संचालन डैशबोर्ड।'
+                )
+              : tr(
+                  'Live nurse verification queue, clinical screening alerts, document reviews, and active shift oversight.',
+                  'लाइव नर्स सत्यापन कतार, क्लिनिकल स्क्रीनिंग अलर्ट, दस्तावेज़ समीक्षा और शिफ्ट निगरानी।'
+                )
           }
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Link
-                href="/admin/applications"
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-sm font-semibold text-white hover:bg-[#0F487D]"
+                href="/admin/applications?tab=pending"
+                className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white hover:bg-[#193B2B] sm:text-sm"
               >
-                <Users className="h-4 w-4" /> Review Applications
+                <Users className="h-4 w-4" /> {tr('Review Nurse Queue', 'नर्स कतार समीक्षा')}
               </Link>
               <Link
                 href="/admin/duties"
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-[#172B4D] hover:bg-slate-50"
+                className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DCE8DF] bg-white px-4 text-xs font-bold text-[#29332D] hover:bg-[#F8F7F1] sm:text-sm"
               >
-                <BriefcaseMedical className="h-4 w-4 text-[#1BA39C]" /> {isAdmin ? 'Match & Duties' : 'Clinical Duty Review'}
+                <BriefcaseMedical className="h-4 w-4 text-[#214C38]" />{' '}
+                {isAdmin ? tr('Care Requests & Duties', 'केयर अनुरोध व ड्यूटी') : tr('Clinical Duty Review', 'ड्यूटी समीक्षा')}
               </Link>
             </div>
           }
         />
+
+        {/* Top Summary Tabs with Live Counts */}
+        <AdminSummaryTabs metrics={m} activeTab={null} />
 
         {/* Dynamic Date-Range, Search & Role Filter Bar */}
         <SurfaceCard className="p-4">
@@ -841,13 +969,497 @@ export function AdminDashboardPage() {
   );
 }
 
+function NurseQuickReviewPanel({
+  userId,
+  isAdmin,
+  onDecisionComplete,
+}: {
+  userId: string;
+  isAdmin: boolean;
+  onDecisionComplete: () => Promise<void>;
+}) {
+  const { tr } = useLanguage();
+  const [dossier, setDossier] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  // Signed URL document previewer state (60-second Supabase Storage URLs)
+  const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewMime, setPreviewMime] = useState<string>('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+
+  // 1-click decision state
+  const [decisionBusy, setDecisionBusy] = useState<'approve' | 'correction' | null>(null);
+  const [showCorrectionBox, setShowCorrectionBox] = useState(false);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [docBusyId, setDocBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error' | 'warning'; text: string } | null>(null);
+
+  const loadDossier = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    setNotice(null);
+    setShowCorrectionBox(false);
+    setCorrectionReason('');
+    try {
+      const res = await apiRequest(`/api/admin/applications/${userId}`);
+      setDossier(res);
+      const firstDoc = (res.documents || [])[0];
+      setActiveDocId(firstDoc ? String(firstDoc.id) : null);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load nurse dossier.');
+    } finally {
+      setLoading(false);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    void loadDossier();
+  }, [loadDossier]);
+
+  const docs: any[] = dossier?.documents || [];
+  const activeDoc = docs.find((d) => String(d.id) === String(activeDocId)) || docs[0] || null;
+
+  useEffect(() => {
+    let revoked = false;
+    let objectUrl: string | null = null;
+
+    const loadPreview = async () => {
+      if (!activeDoc?.storage_path) {
+        setPreviewUrl(null);
+        setPreviewMime('');
+        setPreviewError('');
+        return;
+      }
+      setPreviewLoading(true);
+      setPreviewError('');
+      try {
+        const res = await fetchAuthorizedBlobUrl(`storage:${activeDoc.storage_path}`);
+        if (revoked) {
+          URL.revokeObjectURL(res.blobUrl);
+          return;
+        }
+        objectUrl = res.blobUrl;
+        setPreviewUrl(res.blobUrl);
+        setPreviewMime(res.mimeType || activeDoc.mime_type || '');
+      } catch (err: any) {
+        if (!revoked) {
+          setPreviewUrl(null);
+          setPreviewError(err?.message || 'Unable to generate 60-second signed document preview.');
+        }
+      } finally {
+        if (!revoked) setPreviewLoading(false);
+      }
+    };
+
+    void loadPreview();
+    return () => {
+      revoked = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [activeDoc?.id, activeDoc?.storage_path, activeDoc?.mime_type]);
+
+  const handleQuickApprove = async () => {
+    setDecisionBusy('approve');
+    setNotice(null);
+    try {
+      await apiRequest(`/api/admin/applications/${userId}/decision`, {
+        method: 'POST',
+        body: {
+          status: 'Approved',
+          reason: 'Verified profile, credentials, and clinical readiness via Admin Review Console.',
+        },
+      });
+      setNotice({
+        tone: 'success',
+        text: tr(
+          'Nurse approved! They can now apply for verified home-care shifts.',
+          'नर्स स्वीकृत! अब वे सत्यापित होम-केयर शिफ्ट के लिए आवेदन कर सकती हैं।'
+        ),
+      });
+      await Promise.all([loadDossier(), onDecisionComplete()]);
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Could not approve nurse.' });
+    } finally {
+      setDecisionBusy(null);
+    }
+  };
+
+  const handleRequestCorrection = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!correctionReason.trim()) return;
+    setDecisionBusy('correction');
+    setNotice(null);
+    try {
+      await apiRequest(`/api/admin/applications/${userId}/decision`, {
+        method: 'POST',
+        body: {
+          status: 'Correction Required',
+          reason: correctionReason.trim(),
+        },
+      });
+      setShowCorrectionBox(false);
+      setCorrectionReason('');
+      setNotice({
+        tone: 'warning',
+        text: tr(
+          'Correction request sent to the nurse with your feedback.',
+          'आपकी टिप्पणी के साथ सुधार अनुरोध नर्स को भेज दिया गया है।'
+        ),
+      });
+      await Promise.all([loadDossier(), onDecisionComplete()]);
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Could not request correction.' });
+    } finally {
+      setDecisionBusy(null);
+    }
+  };
+
+  const handleDocVerify = async (docId: string, nextStatus: 'Verified' | 'Correction Required') => {
+    setDocBusyId(docId);
+    try {
+      await apiRequest(`/api/admin/documents/${docId}/review`, {
+        method: 'POST',
+        body: {
+          status: nextStatus,
+          comment: nextStatus === 'Verified' ? 'Verified via side-by-side preview.' : 'Please upload a clearer copy.',
+        },
+      });
+      await loadDossier();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to update document status.' });
+    } finally {
+      setDocBusyId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-72 items-center justify-center gap-2 text-sm text-[#5A6C62]">
+        <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" />
+        {tr('Loading nurse verification dossier...', 'नर्स सत्यापन फ़ाइल लोड हो रही है...')}
+      </div>
+    );
+  }
+
+  if (error || !dossier) {
+    return <InlineNotice tone="error">{error || 'Unable to load nurse dossier.'}</InlineNotice>;
+  }
+
+  const profile = dossier.profile || {};
+  const screening = dossier.screening || null;
+  const police = dossier.police || {};
+  const scoreVal = screening?.knowledge_score ?? profile?.safety_screening_score ?? null;
+  const isImage = previewMime.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(activeDoc?.file_name || '');
+
+  return (
+    <div className="space-y-4">
+      {/* Nurse Header & Full Dossier Link */}
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6EFE8] pb-3.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-extrabold text-[#29332D]">{profile.full_name || 'Registered Nurse'}</h3>
+            <StatusBadge status={profile.application_status || 'Submitted'} />
+          </div>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5A6C62]">
+            <span className="font-mono font-bold text-[#214C38]">{profile.application_id}</span>
+            <span>·</span>
+            <span>{profile.qualification || 'Nursing Credential'}</span>
+            <span>·</span>
+            <span className="font-mono tabular-nums">{profile.experience_years ?? 0} yrs</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3 w-3 text-[#214C38]" />
+              {profile.locality ? `${profile.locality}, ` : ''}
+              {profile.city || 'Locality pending'}
+            </span>
+          </p>
+        </div>
+
+        <Link
+          href={`/admin/applications/${userId}`}
+          className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] px-3 text-xs font-bold text-[#214C38] hover:bg-[#E4F1E7]"
+        >
+          {tr('Full Dossier', 'पूर्ण फ़ाइल')} <ExternalLink className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+
+      {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
+
+      {/* 1-Click Action Strip: Approve Nurse / Request Correction */}
+      {isAdmin ? (
+        <div className="rounded-xl border border-[#C5DEC9] bg-[#E4F1E7]/50 p-3.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-semibold text-[#29332D]">
+              {tr('1-Click Verification Decision', '1-क्लिक सत्यापन निर्णय')}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={decisionBusy !== null}
+                onClick={() => void handleQuickApprove()}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#193B2B] disabled:opacity-50 sm:flex-none cursor-pointer"
+              >
+                {decisionBusy === 'approve' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+                {tr('Approve Nurse', 'नर्स स्वीकृत करें')}
+              </button>
+              <button
+                type="button"
+                disabled={decisionBusy !== null}
+                onClick={() => setShowCorrectionBox((v) => !v)}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-300 bg-amber-50 px-4 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50 sm:flex-none cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                {tr('Request Correction', 'सुधार मांगें')}
+              </button>
+            </div>
+          </div>
+
+          {showCorrectionBox && (
+            <form onSubmit={(e) => void handleRequestCorrection(e)} className="mt-3 space-y-2.5 border-t border-[#C5DEC9] pt-3">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Nursing Council certificate image is unclear',
+                  'Government ID proof missing or unreadable',
+                  'Police verification details incomplete',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCorrectionReason(preset)}
+                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-50 cursor-pointer"
+                  >
+                    + {preset}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  required
+                  value={correctionReason}
+                  onChange={(e) => setCorrectionReason(e.target.value)}
+                  placeholder={tr('Specify exactly what the nurse needs to fix...', 'नर्स को क्या सुधारना है, स्पष्ट लिखें...')}
+                  className="h-10 flex-1 rounded-xl border border-amber-300 bg-white px-3 text-xs text-[#29332D]"
+                />
+                <button
+                  type="submit"
+                  disabled={decisionBusy === 'correction'}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-700 px-4 text-xs font-bold text-white hover:bg-amber-800 cursor-pointer"
+                >
+                  {decisionBusy === 'correction' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {tr('Send Correction Request', 'सुधार अनुरोध भेजें')}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      ) : (
+        <InlineNotice tone="info">
+          {tr(
+            'Clinical Reviewer mode: Inspect documents & clinical screening score here, or open Full Dossier to submit a formal clinical recommendation.',
+            'क्लिनिकल समीक्षक मोड: दस्तावेज़ और स्क्रीनिंग स्कोर यहाँ जांचें।'
+          )}
+        </InlineNotice>
+      )}
+
+      {/* Clinical Screening Score & Police Readiness Strip */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5A6C62]">
+            {tr('Clinical Screening Score', 'क्लिनिकल स्क्रीनिंग स्कोर')}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xl font-extrabold text-[#214C38] tabular-nums">
+              {scoreVal != null ? `${scoreVal}%` : tr('Pending', 'लंबित')}
+            </span>
+            {screening?.risk_level && <StatusBadge status={screening.risk_level} />}
+          </div>
+          {typeof screening?.oral_competency?.advisory_score === 'number' && (
+            <p className="mt-1 text-[11px] font-semibold text-amber-900">
+              {tr('Oral AI Advisory:', 'मौखिक AI सलाहकार:')}{' '}
+              <span className="font-mono">{screening.oral_competency.advisory_score}/100</span>
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5A6C62]">
+            {tr('Police Verification', 'पुलिस सत्यापन')}
+          </p>
+          <div className="mt-1.5">
+            <StatusBadge status={police?.status || 'Not Started'} />
+          </div>
+          {police?.reference_number && (
+            <p className="mt-1 font-mono text-[11px] text-[#4A5A52]">Ref: {police.reference_number}</p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5A6C62]">
+            {tr('Uploaded Documents', 'अपलोड दस्तावेज़')}
+          </p>
+          <p className="mt-1 font-mono text-xl font-extrabold text-[#214C38] tabular-nums">{docs.length}</p>
+          <p className="text-[11px] text-[#5A6C62]">
+            {docs.filter((d) => d.status === 'Verified').length} {tr('verified', 'सत्यापित')}
+          </p>
+        </div>
+      </div>
+
+      {/* Side-by-Side Document Previews (60-Second Signed URLs) */}
+      <div className="rounded-xl border border-[#DCE8DF] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#29332D]">
+            <FileText className="h-4 w-4 text-[#214C38]" />
+            {tr('Uploaded Document Previews (60s Signed URL)', 'अपलोड दस्तावेज़ पूर्वावलोकन (60s सुरक्षित लिंक)')}
+          </h4>
+          {activeDoc && isAdmin && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={docBusyId === String(activeDoc.id) || activeDoc.status === 'Verified'}
+                onClick={() => void handleDocVerify(String(activeDoc.id), 'Verified')}
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#E4F1E7] px-2.5 text-[11px] font-bold text-[#214C38] hover:bg-[#D2E8D7] disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> {tr('Verify Doc', 'सत्यापित करें')}
+              </button>
+              <button
+                type="button"
+                disabled={docBusyId === String(activeDoc.id)}
+                onClick={() => void handleDocVerify(String(activeDoc.id), 'Correction Required')}
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-50 px-2.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+              >
+                <XCircle className="h-3.5 w-3.5" /> {tr('Flag Doc', 'सुधार चिह्नित करें')}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {docs.length === 0 ? (
+          <div className="mt-3 rounded-xl border border-dashed border-[#DCE8DF] bg-[#F8F7F1] p-6 text-center text-xs text-[#5A6C62]">
+            {tr('This nurse has not uploaded any KYC or nursing council documents yet.', 'इस नर्स ने अभी कोई दस्तावेज़ अपलोड नहीं किया है।')}
+          </div>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {/* Document Selector Tabs */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {docs.map((doc) => {
+                const selected = String(doc.id) === String(activeDoc?.id);
+                return (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => setActiveDocId(String(doc.id))}
+                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-[#214C38] bg-[#214C38] text-white'
+                        : 'border-[#DCE8DF] bg-[#F8F7F1] text-[#29332D] hover:bg-[#E4F1E7]/60'
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>{doc.doc_type || doc.file_name || 'Document'}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                        selected ? 'bg-white/20 text-white' : 'bg-white text-[#214C38]'
+                      }`}
+                    >
+                      {doc.status || 'Uploaded'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Live Inline Preview Frame */}
+            <div className="overflow-hidden rounded-xl border border-[#DCE8DF] bg-[#F8F7F1]">
+              {previewLoading ? (
+                <div className="flex h-64 items-center justify-center gap-2 text-xs text-[#5A6C62]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#214C38]" />
+                  {tr('Generating 60-second signed preview...', 'सुरक्षित 60-सेकंड दस्तावेज़ पूर्वावलोकन लोड हो रहा है...')}
+                </div>
+              ) : previewError ? (
+                <div className="flex h-48 flex-col items-center justify-center gap-2 p-4 text-center text-xs text-amber-900">
+                  <AlertTriangle className="h-5 w-5 text-amber-600" />
+                  <p>{previewError}</p>
+                </div>
+              ) : previewUrl ? (
+                isImage ? (
+                  <div className="flex max-h-[360px] items-center justify-center bg-black/5 p-2">
+                    <img
+                      src={previewUrl}
+                      alt={activeDoc?.file_name || 'Uploaded credential'}
+                      className="max-h-[340px] rounded-lg object-contain"
+                    />
+                  </div>
+                ) : (
+                  <iframe
+                    src={previewUrl}
+                    title={activeDoc?.file_name || 'Document Preview'}
+                    className="h-[360px] w-full bg-white"
+                  />
+                )
+              ) : (
+                <div className="flex h-40 items-center justify-center text-xs text-[#5A6C62]">
+                  {tr('Select a document above to inspect.', 'जांचने के लिए ऊपर कोई दस्तावेज़ चुनें।')}
+                </div>
+              )}
+
+              {activeDoc && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE8DF] bg-white px-3 py-2 text-[11px] text-[#5A6C62]">
+                  <span className="truncate font-medium text-[#29332D]">
+                    {activeDoc.file_name || activeDoc.doc_type} · {activeDoc.status || 'Pending Review'}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#214C38]">nurse-kyc-docs · 60s Signed URL</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Oral Clinical Competency AI Advisory Breakdown (Pending Human Clinical Reviewer Sign-Off) */}
+      {screening?.oral_competency && (
+        <OralCompetencyAdvisoryCard oral={screening.oral_competency} compact showTranscripts />
+      )}
+    </div>
+  );
+}
+
 export function AdminApplicationsPage() {
+  const { user } = useAuth();
+  const { tr } = useLanguage();
+  const isAdmin = user?.role === 'admin';
+  const searchString = useSearch();
+
+  const resolveInitialStatus = (qs: string) => {
+    const t = new URLSearchParams(qs).get('tab');
+    if (t === 'pending') return 'PendingVerification';
+    if (t === 'approved') return 'Approved';
+    return 'PendingVerification';
+  };
+
   const [apps, setApps] = useState<any[]>([]);
+  const [metrics, setMetrics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('All');
+  const [status, setStatus] = useState<string>(() =>
+    resolveInitialStatus(searchString || (typeof window !== 'undefined' ? window.location.search : ''))
+  );
   const [risk, setRisk] = useState('All');
-  const [badge, setBadge] = useState('All');
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [mobileModalOpen, setMobileModalOpen] = useState(false);
+
+  useEffect(() => {
+    const t = new URLSearchParams(searchString).get('tab');
+    if (t === 'pending') setStatus('PendingVerification');
+    else if (t === 'approved') setStatus('Approved');
+  }, [searchString]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -855,54 +1467,77 @@ export function AdminApplicationsPage() {
     if (search.trim()) params.set('search', search.trim());
     if (status !== 'All') params.set('status', status);
     if (risk !== 'All') params.set('risk', risk);
-    if (badge !== 'All') params.set('badge', badge);
     try {
-      const res = await apiRequest(`/api/admin/applications?${params.toString()}`);
-      setApps(res.applications || []);
+      const [appsRes, metricsRes] = await Promise.all([
+        apiRequest(`/api/admin/applications?${params.toString()}`),
+        apiRequest('/api/admin/metrics'),
+      ]);
+      const list = appsRes.applications || [];
+      setApps(list);
+      setMetrics(metricsRes.metrics || null);
+      setSelectedUserId((prev) => {
+        if (prev && list.some((a: any) => String(a.user_id) === String(prev))) return prev;
+        return list[0] ? String(list[0].user_id) : null;
+      });
     } finally {
       setLoading(false);
     }
-  }, [search, status, risk, badge]);
+  }, [search, status, risk]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => void load(), 180);
+    const t = window.setTimeout(() => void load(), 150);
     return () => window.clearTimeout(t);
   }, [load]);
 
+  const activeTopTab: AdminTopTabKey | null =
+    status === 'PendingVerification' ? 'pending' : status === 'Approved' ? 'approved' : null;
+
   return (
     <WorkspaceShell>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <SectionHeader
-          title="Nurse Applications Directory"
-          subtitle="Search, filter, and open any nurse dossier for human document review, police clearance, AI advisory check, and ₹500 badge assessment."
+          title={tr('Nurse Verification & Review Console', 'नर्स सत्यापन एवं समीक्षा कंसोल')}
+          subtitle={tr(
+            'Inspect uploaded credentials via 60-second signed URLs, check clinical screening scores, and approve or request corrections in one click.',
+            '60-सेकंड सुरक्षित लिंक से दस्तावेज़ जांचें, क्लिनिकल स्कोर देखें और एक क्लिक में स्वीकृति या सुधार अनुरोध भेजें।'
+          )}
         />
 
-        {/* Filters */}
-        <SurfaceCard className="p-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Top 4 Live-Count Summary Tabs */}
+        <AdminSummaryTabs
+          metrics={metrics}
+          activeTab={activeTopTab}
+          onSelectTab={(tab) => {
+            if (tab === 'pending') setStatus('PendingVerification');
+            if (tab === 'approved') setStatus('Approved');
+          }}
+        />
+
+        {/* Search & Filter Bar */}
+        <SurfaceCard className="p-3.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[#5A6C62]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, ID, city, reg no..."
-                className="h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm"
+                placeholder={tr('Search nurse name, ID, locality, city...', 'नर्स नाम, आईडी, क्षेत्र या शहर खोजें...')}
+                className="h-10 w-full rounded-xl border border-[#DCE8DF] bg-[#F8F7F1]/50 pl-9 pr-3 text-sm focus:border-[#214C38] focus:bg-white focus:outline-none"
               />
             </div>
 
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              className="h-10 rounded-xl border border-[#DCE8DF] bg-white px-3 text-sm font-medium text-[#29332D]"
             >
-              <option value="All">All Profile Statuses</option>
-              <option value="Draft">Draft</option>
-              <option value="Incomplete">Incomplete</option>
+              <option value="PendingVerification">{tr('Pending Verification Queue', 'सत्यापन लंबित कतार')}</option>
+              <option value="Approved">{tr('Approved & Available', 'स्वीकृत एवं उपलब्ध')}</option>
+              <option value="All">{tr('All Nurse Profiles', 'सभी नर्स प्रोफ़ाइल')}</option>
               <option value="Submitted">Submitted</option>
               <option value="Under Review">Under Review</option>
               <option value="Correction Required">Correction Required</option>
-              <option value="Approved">Approved</option>
               <option value="Rejected">Rejected</option>
               <option value="Suspended">Suspended</option>
             </select>
@@ -910,153 +1545,118 @@ export function AdminApplicationsPage() {
             <select
               value={risk}
               onChange={(e) => setRisk(e.target.value)}
-              className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+              className="h-10 rounded-xl border border-[#DCE8DF] bg-white px-3 text-sm font-medium text-[#29332D]"
             >
-              <option value="All">All AI Risk Levels</option>
+              <option value="All">{tr('All Clinical Risk Levels', 'सभी क्लिनिकल जोखिम स्तर')}</option>
               <option value="High">High Risk Flags</option>
               <option value="Medium">Medium Risk</option>
               <option value="Low">Low Risk</option>
               <option value="Pending">Screening Pending</option>
             </select>
-
-            <select
-              value={badge}
-              onChange={(e) => setBadge(e.target.value)}
-              className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-            >
-              <option value="All">All Badge States</option>
-              <option value="Not Available">Not Available</option>
-              <option value="Available">Available</option>
-              <option value="Payment Pending">Payment Pending</option>
-              <option value="Assessment Booking Required">Assessment Booking Required</option>
-              <option value="Assessment Scheduled">Assessment Scheduled</option>
-              <option value="Under Assessment">Under Assessment</option>
-              <option value="Verified">Verified</option>
-              <option value="Not Approved">Not Approved</option>
-              <option value="Expired">Expired</option>
-              <option value="Suspended">Suspended</option>
-            </select>
           </div>
         </SurfaceCard>
 
         {loading ? (
-          <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading applications...
+          <div className="flex h-48 items-center justify-center gap-2 text-sm text-[#5A6C62]">
+            <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" />{' '}
+            {tr('Loading nurse queue...', 'नर्स कतार लोड हो रही है...')}
           </div>
         ) : apps.length === 0 ? (
-          <SurfaceCard className="p-10 text-center text-sm text-slate-500">
-            No nurse applications match the current filters.
+          <SurfaceCard className="p-10 text-center text-sm text-[#5A6C62]">
+            {tr('No nurse applications match this tab or filter.', 'इस टैब या फ़िल्टर में कोई नर्स आवेदन नहीं मिला।')}
           </SurfaceCard>
         ) : (
-          <>
-            {/* Desktop Table */}
-            <SurfaceCard className="hidden overflow-hidden md:block">
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                      <th className="px-4 py-3">Nurse / Application ID</th>
-                      <th className="px-4 py-3">Qualification & City</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3">Police</th>
-                      <th className="px-4 py-3">AI Advisory</th>
-                      <th className="px-4 py-3">₹500 Badge</th>
-                      <th className="px-4 py-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {apps.map((a) => (
-                      <tr key={a.user_id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3.5">
-                          <p className="font-bold text-[#172B4D]">{a.full_name}</p>
-                          <p className="font-mono text-xs text-slate-500">{a.application_id}</p>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <p className="font-medium text-[#172B4D]">{a.qualification || '—'}</p>
-                          <p className="text-xs text-slate-500">
-                            {a.city || 'No city'} • {a.experience_years || 0} yrs
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex flex-col items-start gap-1">
-                            <StatusBadge status={a.application_status} />
-                            {a.verification_status && (
-                              <span className="text-[11px] font-medium text-slate-500">
-                                Verification: {a.verification_status}
-                              </span>
-                            )}
-                            {Boolean(a.re_review_required) && (
-                              <span className="text-[11px] font-semibold text-amber-700">Re-Review Needed</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <StatusBadge status={a.police_status || 'Not Started'} />
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-[#172B4D] tabular-nums">
-                              {a.knowledge_score != null ? `${a.knowledge_score}%` : '—'}
-                            </span>
-                            {a.risk_level && <StatusBadge status={a.risk_level} />}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <StatusBadge status={a.badge_status || 'Not Available'} />
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <Link
-                            href={`/admin/applications/${a.user_id}`}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#145DA0] px-3 text-xs font-semibold text-white hover:bg-[#0F487D]"
-                          >
-                            Review <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </SurfaceCard>
-
-            {/* Mobile Cards */}
-            <div className="space-y-3 md:hidden">
-              {apps.map((a) => (
-                <SurfaceCard key={a.user_id} className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-bold text-[#172B4D]">{a.full_name}</p>
-                      <p className="font-mono text-xs text-slate-500">{a.application_id}</p>
-                    </div>
-                    <StatusBadge status={a.application_status} />
-                  </div>
-                  <p className="mt-2 text-xs text-[#4A5D75]">
-                    {a.qualification || '—'} • {a.city || '—'} • {a.experience_years || 0} yrs
-                  </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-600">
-                      <ShieldCheck className="h-3.5 w-3.5" /> {a.police_status || 'Not Started'}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-600">
-                      <Award className="h-3.5 w-3.5" /> {a.badge_status || 'Not Applied'}
-                    </span>
-                    {a.risk_level === 'High' && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
-                        <AlertTriangle className="h-3.5 w-3.5" /> High Risk Flag
-                      </span>
-                    )}
-                  </div>
-                  <Link
-                    href={`/admin/applications/${a.user_id}`}
-                    className="mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#145DA0] text-xs font-semibold text-white"
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Left Queue Column */}
+            <div className="space-y-2.5 lg:col-span-5">
+              {apps.map((a) => {
+                const isSelected = String(a.user_id) === String(selectedUserId);
+                return (
+                  <button
+                    key={a.user_id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedUserId(String(a.user_id));
+                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                        setMobileModalOpen(true);
+                      }
+                    }}
+                    className={`w-full rounded-2xl border p-4 text-left transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-[#214C38] bg-[#E4F1E7]/50 shadow-sm'
+                        : 'border-[#DCE8DF] bg-white hover:border-[#8EAA91] hover:bg-[#F8F7F1]'
+                    }`}
                   >
-                    Open Full Dossier <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </SurfaceCard>
-              ))}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold text-[#29332D]">{a.full_name}</p>
+                        <p className="font-mono text-[11px] font-semibold text-[#214C38]">{a.application_id}</p>
+                      </div>
+                      <StatusBadge status={a.application_status} />
+                    </div>
+
+                    <p className="mt-2 text-xs text-[#4A5A52]">
+                      {a.qualification || '—'} · {a.locality ? `${a.locality}, ` : ''}
+                      {a.city || 'No city'} · {a.experience_years || 0} yrs
+                    </p>
+
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6EFE8] pt-2 text-[11px] text-[#5A6C62]">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center gap-1 font-medium">
+                          <FileText className="h-3.5 w-3.5 text-[#214C38]" />
+                          <span className="font-mono tabular-nums">{a.docs_count ?? 0}</span> {tr('docs', 'दस्तावेज़')}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-medium">
+                          <ShieldCheck className="h-3.5 w-3.5 text-[#214C38]" />
+                          {a.police_status || 'Not Started'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono font-bold text-[#214C38] tabular-nums">
+                          {tr('Score', 'स्कोर')}: {a.knowledge_score != null ? `${a.knowledge_score}%` : '—'}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-0.5 font-bold text-[#214C38]">
+                        {tr('Inspect', 'जांचें')} <ArrowRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-          </>
+
+            {/* Right Sticky Side-by-Side Review Panel (Desktop) */}
+            <div className="hidden lg:col-span-7 lg:block">
+              <SurfaceCard className="sticky top-20 border-[#DCE8DF] p-5">
+                {selectedUserId ? (
+                  <NurseQuickReviewPanel
+                    userId={selectedUserId}
+                    isAdmin={isAdmin}
+                    onDecisionComplete={load}
+                  />
+                ) : (
+                  <div className="flex h-64 items-center justify-center text-sm text-[#5A6C62]">
+                    {tr('Select a nurse from the left queue to inspect documents and approve.', 'जांच और स्वीकृति के लिए बाईं ओर से किसी नर्स को चुनें।')}
+                  </div>
+                )}
+              </SurfaceCard>
+            </div>
+          </div>
         )}
+
+        {/* Mobile Side-by-Side Review Sheet */}
+        <ModalSheet
+          open={mobileModalOpen && Boolean(selectedUserId)}
+          onClose={() => setMobileModalOpen(false)}
+          title={tr('Nurse Quick Review & Document Preview', 'नर्स त्वरित समीक्षा व दस्तावेज़ पूर्वावलोकन')}
+          subtitle={tr('60-second signed previews & 1-click decision', '60-सेकंड सुरक्षित पूर्वावलोकन और 1-क्लिक निर्णय')}
+        >
+          {selectedUserId && (
+            <NurseQuickReviewPanel
+              userId={selectedUserId}
+              isAdmin={isAdmin}
+              onDecisionComplete={load}
+            />
+          )}
+        </ModalSheet>
       </div>
     </WorkspaceShell>
   );

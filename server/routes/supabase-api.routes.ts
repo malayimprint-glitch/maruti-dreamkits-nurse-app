@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
-import { analyzeDocumentWithGemini, evaluateScreeningWithGemini } from '../ai';
+import {
+  analyzeDocumentWithGemini,
+  evaluateOralCompetencyWithGemini,
+  evaluateScreeningWithGemini,
+} from '../ai';
 import {
   ADMIN_MESSAGE_CATEGORIES,
   APPLICATION_STATUSES,
@@ -25,6 +29,7 @@ import {
   INDIAN_STATES,
   LEGACY_SKILL_LABELS,
   MATCH_CLASSIFICATIONS,
+  ORAL_COMPETENCY_SCENARIOS,
   POLICE_STATUSES,
   POLICY_VERSIONS,
   PRIVACY_REQUEST_STATUSES,
@@ -235,6 +240,7 @@ supabaseApiRouter.get('/meta', (_req, res) => {
     states: INDIAN_STATES,
     indianStates: INDIAN_STATES,
     screeningQuestions: SCREENING_QUESTIONS.map(({ correctIndex: _omit, ...q }) => q),
+    oralCompetencyScenarios: ORAL_COMPETENCY_SCENARIOS,
     assessmentCentres: ASSESSMENT_CENTRES,
     assessmentSlots: ASSESSMENT_SLOTS,
     policyVersions: POLICY_VERSIONS,
@@ -423,3 +429,80 @@ supabaseApiRouter.post(
     }
   }
 );
+
+/**
+ * Authenticated, rate-limited Gemini Oral Clinical Competency Assessment endpoint.
+ * Evaluates dictated nurse responses across the 3 practical homecare scenarios
+ * (Suctioning, Urinary Catheter, Ryles/NG Tube) against nursing safety checklists.
+ * Strictly advisory — never auto-approves or auto-rejects; human Clinical Reviewer sign-off required.
+ */
+supabaseApiRouter.post(
+  '/ai/oral-competency',
+  requireSupabaseJwt,
+  async (req: SupabaseAuthedRequest, res: Response) => {
+    const uid = req.supabaseUserId || 'unknown';
+    if (!rateLimitAi(uid)) {
+      res.status(429).json({
+        error: 'Too many AI clinical evaluation requests. Please wait a few minutes before retrying.',
+      });
+      return;
+    }
+
+    const rawResponses =
+      req.body?.responses && typeof req.body.responses === 'object'
+        ? (req.body.responses as Record<string, unknown>)
+        : {};
+    const qualification = String(req.body?.qualification || '').trim().slice(0, 80);
+    const experienceYears = Math.max(0, Math.min(60, Number(req.body?.experienceYears || 0) || 0));
+    const language: 'en' | 'hi' = req.body?.language === 'hi' ? 'hi' : 'en';
+
+    const items = ORAL_COMPETENCY_SCENARIOS.map((scenario) => ({
+      id: scenario.id,
+      title: scenario.title,
+      prompt: scenario.prompt,
+      checklist: scenario.checklist,
+      transcript: String(rawResponses[scenario.id] ?? '').trim().slice(0, 4000),
+    }));
+
+    const hasSubstantiveResponse = items.some((item) => item.transcript.length >= 15);
+    if (!hasSubstantiveResponse) {
+      res.status(400).json({
+        error:
+          'Please dictate or enter a step-by-step response (at least 15 characters) for at least one clinical scenario before requesting AI evaluation.',
+      });
+      return;
+    }
+
+    if (!(process.env.GEMINI_API_KEY || '').trim()) {
+      res.status(503).json({
+        error:
+          'Gemini AI clinical evaluation is currently unavailable because GEMINI_API_KEY is not configured on the server. Your dictated responses have been saved for human Clinical Reviewer review.',
+      });
+      return;
+    }
+
+    try {
+      const evaluation = await evaluateOralCompetencyWithGemini({
+        qualification,
+        experienceYears,
+        language,
+        items,
+      });
+
+      res.json({
+        ok: true,
+        advisory_label: 'AI Advisory — Pending Human Clinical Reviewer Sign-Off',
+        evaluated_at: new Date().toISOString(),
+        evaluation,
+      });
+    } catch (err: any) {
+      res.status(502).json({
+        error:
+          err?.message
+            ? `Gemini clinical evaluation failed: ${err.message}. Your dictated responses remain saved for human Clinical Reviewer review.`
+            : 'Gemini clinical evaluation failed. Your dictated responses remain saved for human Clinical Reviewer review.',
+      });
+    }
+  }
+);
+

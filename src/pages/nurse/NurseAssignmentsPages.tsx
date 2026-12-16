@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/layout/PortalShell';
 import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
+import { VoiceInputWrapper } from '@/components/VoiceInputWrapper';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 import { useLanguage } from '@/context/language-context';
@@ -456,8 +457,18 @@ export function NurseAssignmentsPage() {
   );
 }
 
+const TWO_HOURLY_SHIFT_TEMPLATE = [
+  { id: '2h-0800', scheduled_time: '08:00', task_label: 'Shift Handover, Baseline Vitals & Comfort Check', task_label_hi: 'शिफ्ट हैंडओवर, वाइटल्स और आराम जाँच' },
+  { id: '2h-1000', scheduled_time: '10:00', task_label: 'Medication Support, Hydration & Mobility Check', task_label_hi: 'दवा सहायता, पानी और मूवमेंट जाँच' },
+  { id: '2h-1200', scheduled_time: '12:00', task_label: 'Midday Vitals, Position Turn & Meal Assistance', task_label_hi: 'दोपहर के वाइटल्स, करवट बदलना और भोजन सहायता' },
+  { id: '2h-1400', scheduled_time: '14:00', task_label: 'Hygiene, Skin Integrity & Dressing Inspection', task_label_hi: 'स्वच्छता, त्वचा और ड्रेसिंग जाँच' },
+  { id: '2h-1600', scheduled_time: '16:00', task_label: 'Afternoon Vitals, Intake/Output & Comfort Rounds', task_label_hi: 'शाम के वाइटल्स, इनटेक/आउटपुट और देखभाल राउंड' },
+  { id: '2h-1800', scheduled_time: '18:00', task_label: 'Evening Medication & Shift Handover Summary', task_label_hi: 'शाम की दवा और शिफ्ट हैंडओवर सारांश' },
+] as const;
+
 export function AssignmentCareWorkspacePage() {
   const { user, meta } = useAuth();
+  const { tr } = useLanguage();
   const [matchNurse, paramsNurse] = useRoute('/nurse/assignments/:assignmentId');
   const [matchAdmin, paramsAdmin] = useRoute('/admin/assignments/:assignmentId');
   const assignmentId = (matchNurse ? paramsNurse?.assignmentId : matchAdmin ? paramsAdmin?.assignmentId : '') || '';
@@ -467,7 +478,7 @@ export function AssignmentCareWorkspacePage() {
   const isStaff = isAdmin || isClinicalReviewer;
   const backHref = isStaff ? '/admin/duties' : '/nurse/assignments';
 
-  const [tab, setTab] = useState<'overview' | 'tasks' | 'vitals' | 'notes'>('overview');
+  const [tab, setTab] = useState<'overview' | 'tasks' | 'vitals' | 'notes'>('tasks');
   const [workspace, setWorkspace] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -483,6 +494,7 @@ export function AssignmentCareWorkspacePage() {
     exception_reason: '',
   });
   const [taskBusy, setTaskBusy] = useState(false);
+  const [quickToggleId, setQuickToggleId] = useState<string | number | null>(null);
 
   // Admin add daily care task form
   const [newTask, setNewTask] = useState({
@@ -493,14 +505,25 @@ export function AssignmentCareWorkspacePage() {
   });
   const [addTaskBusy, setAddTaskBusy] = useState(false);
 
-  // Vital recording form
+  // Quick Shift Vitals Panel (BP Sys/Dia, Pulse, SpO2, Temp)
+  const [quickVitals, setQuickVitals] = useState({
+    bpSys: '',
+    bpDia: '',
+    pulse: '',
+    spo2: '',
+    temp: '',
+    remarks: '',
+  });
+  const [quickVitalBusy, setQuickVitalBusy] = useState(false);
+
+  // Additional Vital recording form
   const [vitalForm, setVitalForm] = useState({
     recorded_date: new Date().toISOString().slice(0, 10),
     recorded_time: new Date().toTimeString().slice(0, 5),
-    vital_type: 'blood_pressure',
-    vital_label: 'Blood Pressure',
+    vital_type: 'blood_sugar',
+    vital_label: 'Blood Sugar',
     recorded_value: '',
-    unit: 'mmHg',
+    unit: 'mg/dL',
     remarks: '',
   });
   const [vitalBusy, setVitalBusy] = useState(false);
@@ -567,21 +590,57 @@ export function AssignmentCareWorkspacePage() {
   const taskCatalog = meta?.careTaskCatalog || DEFAULT_CARE_TASKS;
   const vitalCatalog = meta?.vitalTypes || DEFAULT_VITAL_TYPES;
 
-  const handleSaveTask = async (taskId: number) => {
+  const handleSaveTask = async (taskId: string | number, metaInfo?: { task_label?: string; scheduled_time?: string; task_date?: string }) => {
     setTaskBusy(true);
     setNotice(null);
     try {
       await apiRequest(`/api/assignments/${assignmentId}/tasks/${taskId}`, {
         method: 'PATCH',
-        body: taskDraft,
+        body: {
+          ...taskDraft,
+          task_label: metaInfo?.task_label,
+          scheduled_time: metaInfo?.scheduled_time,
+          task_date: metaInfo?.task_date || new Date().toISOString().slice(0, 10),
+        },
       });
       setEditingTaskId(null);
-      setNotice({ tone: 'success', text: 'Daily care task updated and logged.' });
+      setNotice({
+        tone: 'success',
+        text: tr('Daily care task updated and logged.', 'दैनिक देखभाल कार्य अपडेट और दर्ज किया गया।'),
+      });
       await loadWorkspace();
     } catch (err: any) {
       setNotice({ tone: 'error', text: err?.message || 'Could not update task.' });
     } finally {
       setTaskBusy(false);
+    }
+  };
+
+  const handleQuickToggleTask = async (task: any) => {
+    if (!canWrite) return;
+    const isCompleted = task.completion_status === 'Completed' || task.status === 'Completed';
+    const nextStatusVal = isCompleted ? 'Pending' : 'Completed';
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    setQuickToggleId(task.id);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/assignments/${assignmentId}/tasks/${task.id}`, {
+        method: 'PATCH',
+        body: {
+          completion_status: nextStatusVal,
+          actual_completion_time: nextStatusVal === 'Completed' ? nowTime : '',
+          nurse_remarks: task.nurse_remarks || '',
+          exception_reason: task.exception_reason || '',
+          task_label: task.task_label,
+          scheduled_time: task.scheduled_time,
+          task_date: task.task_date || new Date().toISOString().slice(0, 10),
+        },
+      });
+      await loadWorkspace();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Could not update task.' });
+    } finally {
+      setQuickToggleId(null);
     }
   };
 
@@ -600,6 +659,162 @@ export function AssignmentCareWorkspacePage() {
       setNotice({ tone: 'error', text: err?.message || 'Could not add task.' });
     } finally {
       setAddTaskBusy(false);
+    }
+  };
+
+  // Automatic real-time clinical out-of-range detection for Quick Shift Vitals
+  const liveVitalWarnings: { field: string; message: string; urgent?: boolean }[] = [];
+  const bpSysNum = quickVitals.bpSys.trim() ? Number(quickVitals.bpSys) : null;
+  const bpDiaNum = quickVitals.bpDia.trim() ? Number(quickVitals.bpDia) : null;
+  const pulseNum = quickVitals.pulse.trim() ? Number(quickVitals.pulse) : null;
+  const spo2Num = quickVitals.spo2.trim() ? Number(quickVitals.spo2) : null;
+  const tempNum = quickVitals.temp.trim() ? Number(quickVitals.temp) : null;
+
+  if ((bpSysNum !== null && !Number.isNaN(bpSysNum)) || (bpDiaNum !== null && !Number.isNaN(bpDiaNum))) {
+    if ((bpSysNum !== null && (bpSysNum >= 140 || bpSysNum < 90)) || (bpDiaNum !== null && (bpDiaNum >= 90 || bpDiaNum < 60))) {
+      liveVitalWarnings.push({
+        field: 'BP',
+        urgent: (bpSysNum !== null && (bpSysNum >= 160 || bpSysNum < 80)) || (bpDiaNum !== null && bpDiaNum >= 100),
+        message: tr(
+          `BP ${quickVitals.bpSys || '?'}/${quickVitals.bpDia || '?'} mmHg is outside normal range (90–139 / 60–89). Re-check after 5 mins & alert Admin if persistent.`,
+          `बीपी ${quickVitals.bpSys || '?'}/${quickVitals.bpDia || '?'} mmHg सामान्य सीमा (90–139 / 60–89) से बाहर है। 5 मिनट बाद दोबारा जांचें और एडमिन को सूचित करें।`
+        ),
+      });
+    }
+  }
+  if (pulseNum !== null && !Number.isNaN(pulseNum) && (pulseNum < 60 || pulseNum > 100)) {
+    liveVitalWarnings.push({
+      field: 'Pulse',
+      urgent: pulseNum < 50 || pulseNum > 120,
+      message: tr(
+        `Pulse ${pulseNum} bpm is outside normal adult range (60–100 bpm).`,
+        `पल्स ${pulseNum} bpm सामान्य सीमा (60–100 bpm) से बाहर है।`
+      ),
+    });
+  }
+  if (spo2Num !== null && !Number.isNaN(spo2Num) && spo2Num < 95) {
+    liveVitalWarnings.push({
+      field: 'SpO2',
+      urgent: spo2Num < 92,
+      message: tr(
+        `SpO2 ${spo2Num}% is below 95%${spo2Num < 92 ? ' (URGENT: <92% — follow emergency escalation immediately)' : ' — verify probe placement & monitor closely'}.`,
+        `ऑक्सीजन स्तर (SpO2) ${spo2Num}% सामान्य (95%+) से कम है${spo2Num < 92 ? ' (तत्काल आपातकालीन प्रोटोकॉल अपनाएं)' : ' — सेंसर जांचें और निगरानी रखें'}।`
+      ),
+    });
+  }
+  if (tempNum !== null && !Number.isNaN(tempNum) && (tempNum >= 100.4 || tempNum < 96.5)) {
+    liveVitalWarnings.push({
+      field: 'Temp',
+      urgent: tempNum >= 102.5,
+      message: tr(
+        `Temperature ${tempNum}°F is outside normal range (96.5–100.3°F).`,
+        `तापमान ${tempNum}°F सामान्य सीमा (96.5–100.3°F) से बाहर है।`
+      ),
+    });
+  }
+
+  const handleSaveQuickVitals = async (e: FormEvent) => {
+    e.preventDefault();
+    const today = new Date().toISOString().slice(0, 10);
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const entries: any[] = [];
+
+    if (quickVitals.bpSys.trim() && quickVitals.bpDia.trim()) {
+      const warn = liveVitalWarnings.find((w) => w.field === 'BP');
+      entries.push({
+        vital_type: 'blood_pressure',
+        vital_label: 'Blood Pressure',
+        recorded_value: `${quickVitals.bpSys.trim()}/${quickVitals.bpDia.trim()}`,
+        unit: 'mmHg',
+        recorded_date: today,
+        recorded_time: nowTime,
+        remarks: quickVitals.remarks.trim(),
+        is_unusual: Boolean(warn),
+        flag_reason: warn?.message || '',
+      });
+    }
+    if (quickVitals.pulse.trim()) {
+      const warn = liveVitalWarnings.find((w) => w.field === 'Pulse');
+      entries.push({
+        vital_type: 'pulse',
+        vital_label: 'Pulse Rate',
+        recorded_value: quickVitals.pulse.trim(),
+        unit: 'bpm',
+        recorded_date: today,
+        recorded_time: nowTime,
+        remarks: quickVitals.remarks.trim(),
+        is_unusual: Boolean(warn),
+        flag_reason: warn?.message || '',
+      });
+    }
+    if (quickVitals.spo2.trim()) {
+      const warn = liveVitalWarnings.find((w) => w.field === 'SpO2');
+      entries.push({
+        vital_type: 'spo2',
+        vital_label: 'SpO2 (Oxygen)',
+        recorded_value: quickVitals.spo2.trim(),
+        unit: '%',
+        recorded_date: today,
+        recorded_time: nowTime,
+        remarks: quickVitals.remarks.trim(),
+        is_unusual: Boolean(warn),
+        flag_reason: warn?.message || '',
+      });
+    }
+    if (quickVitals.temp.trim()) {
+      const warn = liveVitalWarnings.find((w) => w.field === 'Temp');
+      entries.push({
+        vital_type: 'temperature',
+        vital_label: 'Temperature',
+        recorded_value: quickVitals.temp.trim(),
+        unit: '°F',
+        recorded_date: today,
+        recorded_time: nowTime,
+        remarks: quickVitals.remarks.trim(),
+        is_unusual: Boolean(warn),
+        flag_reason: warn?.message || '',
+      });
+    }
+
+    if (entries.length === 0) {
+      setNotice({
+        tone: 'warning',
+        text: tr(
+          'Enter at least one vital reading (BP, Pulse, SpO2, or Temp) before saving.',
+          'सहेजने से पहले कम से कम एक वाइटल रीडिंग (बीपी, पल्स, SpO2, या तापमान) दर्ज करें।'
+        ),
+      });
+      return;
+    }
+
+    setQuickVitalBusy(true);
+    setNotice(null);
+    try {
+      for (const entry of entries) {
+        await apiRequest(`/api/assignments/${assignmentId}/vitals`, {
+          method: 'POST',
+          body: entry,
+        });
+      }
+      setQuickVitals({ bpSys: '', bpDia: '', pulse: '', spo2: '', temp: '', remarks: '' });
+      setNotice({
+        tone: liveVitalWarnings.length > 0 ? 'warning' : 'success',
+        text:
+          liveVitalWarnings.length > 0
+            ? tr(
+                `Saved ${entries.length} vital reading(s). Out-of-range value(s) flagged for Admin & Clinical Review.`,
+                `${entries.length} वाइटल रीडिंग सहेजी गईं। असामान्य मान एडमिन और क्लिनिकल समीक्षा के लिए चिह्नित किए गए।`
+              )
+            : tr(
+                `Saved ${entries.length} shift vital reading(s) cleanly.`,
+                `${entries.length} शिफ्ट वाइटल रीडिंग सफलतापूर्वक सहेजी गईं।`
+              ),
+      });
+      await loadWorkspace();
+    } catch (err: any) {
+      setNotice({ tone: 'error', text: err?.message || 'Unable to save shift vitals.' });
+    } finally {
+      setQuickVitalBusy(false);
     }
   };
 
@@ -761,29 +976,49 @@ export function AssignmentCareWorkspacePage() {
   const canWrite = Boolean(accessState?.canRecordEntries);
   const clinicalUnlocked = Boolean(accessState?.sensitivePatientDataUnlocked);
 
+  // Merge Admin-configured tasks with default 2-hourly shift checklist if empty
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const effectiveTasks =
+    tasks.length > 0
+      ? tasks
+      : TWO_HOURLY_SHIFT_TEMPLATE.map((tpl) => ({
+          id: tpl.id,
+          task_date: todayIso,
+          scheduled_time: tpl.scheduled_time,
+          task_label: tr(tpl.task_label, tpl.task_label_hi),
+          completion_status: 'Pending',
+          actual_completion_time: '',
+          nurse_remarks: '',
+          exception_reason: '',
+        }));
+  const completedTaskCount = effectiveTasks.filter(
+    (t: any) => t.completion_status === 'Completed' || t.status === 'Completed'
+  ).length;
+
   return (
     <WorkspaceShell>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link href={backHref} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#145DA0] hover:underline">
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to {isStaff ? 'Admin Duties & Assignments' : 'My Assignments'}
+          <Link href={backHref} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#214C38] hover:underline">
+            <ArrowLeft className="h-3.5 w-3.5" />{' '}
+            {isStaff ? tr('Back to Admin Duties & Assignments', 'एडमिन ड्यूटी पर वापस') : tr('Back to My Duties', 'मेरी ड्यूटी पर वापस')}
           </Link>
           {isStaff && (
             <button
               type="button"
               disabled={exportBusy}
               onClick={() => void handleLoadFamilyExport()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#1BA39C] bg-white px-3.5 text-xs font-semibold text-[#0F766E] hover:bg-teal-50 disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#214C38]/30 bg-white px-3.5 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7] disabled:opacity-60 cursor-pointer"
             >
               {exportBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileJson className="h-3.5 w-3.5" />}
-              Family-Ready Care Data Export
+              {tr('Family-Ready Care Export', 'परिवार हेतु केयर एक्सपोर्ट')}
             </button>
           )}
         </div>
 
         <SectionHeader
-          title={`Care Workspace · ${assignment.assignment_ref}`}
-          subtitle={`${assignment.duty_title || assignment.care_category} • ${assignment.general_location}, ${assignment.city} • Patient Ref: ${assignment.patient_ref_code}`}
+          title={`${tr('Shift Care Workspace', 'शिफ्ट केयर वर्कस्पेस')} · ${assignment.assignment_ref}`}
+          subtitle={`${assignment.duty_title || assignment.care_category} · ${assignment.general_location}, ${assignment.city} · ${tr('Patient Ref', 'मरीज़ संदर्भ')}: ${assignment.patient_ref_code}`}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={assignment.status} />
@@ -795,24 +1030,46 @@ export function AssignmentCareWorkspacePage() {
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 
         {isClinicalReviewer && (
-          <InlineNotice tone="info" title="Clinical Reviewer Read-Only Oversight">
-            You are inspecting this assignment workspace in read-only clinical governance mode. Unusual vitals, task exceptions, and incident logs are surfaced for clinical quality review.
+          <InlineNotice tone="info" title={tr('Clinical Reviewer Read-Only Oversight', 'क्लिनिकल समीक्षक रीड-ओनली मोड')}>
+            {tr(
+              'You are inspecting this assignment workspace in read-only clinical governance mode. Unusual vitals, task exceptions, and incident logs are surfaced for review.',
+              'आप रीड-ओनली क्लिनिकल मोड में इस असाइनमेंट की समीक्षा कर रहे हैं।'
+            )}
           </InlineNotice>
         )}
 
         {!isStaff && !canWrite && (
-          <InlineNotice tone="info" title={`Assignment Status: ${assignment.status}`}>
-            Detailed clinical care logs, daily task completion, vitals entry, and shift notes unlock automatically once Maruti Dreamkits Admin activates this assignment ("Active").
+          <InlineNotice tone="info" title={`${tr('Assignment Status', 'असाइनमेंट स्थिति')}: ${assignment.status}`}>
+            {tr(
+              '2-hourly task check-offs, quick vitals entry, and shift notes unlock automatically once Admin activates this shift ("Active").',
+              'एडमिन द्वारा शिफ्ट को "Active" करते ही 2-घंटे के कार्य और वाइटल्स लॉग अपने-आप सक्रिय हो जाएंगे।'
+            )}
           </InlineNotice>
         )}
 
-        {/* Workspace Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {/* Workspace Navigation Tabs (Shift-Friendly Touch Targets) */}
+        <div className="flex gap-2 overflow-x-auto border-b border-[#DCE8DF] pb-3">
           {[
-            { id: 'overview', label: 'A. Duty Overview & Care Plan', icon: ShieldCheck },
-            { id: 'tasks', label: `B. Daily Care Tasks (${tasks.length})`, icon: ClipboardList },
-            { id: 'vitals', label: `C. Vital Signs (${vitals.length})`, icon: HeartPulse },
-            { id: 'notes', label: `D. Care Notes & Amendments (${notes.length})`, icon: FileText },
+            {
+              id: 'tasks',
+              label: `${tr('2-Hourly Tasks', '2-घंटे के कार्य')} (${completedTaskCount}/${effectiveTasks.length})`,
+              icon: ClipboardList,
+            },
+            {
+              id: 'vitals',
+              label: `${tr('Quick Vitals', 'त्वरित वाइटल्स')} (${vitals.length})`,
+              icon: HeartPulse,
+            },
+            {
+              id: 'overview',
+              label: tr('Duty & Care Plan', 'ड्यूटी व केयर प्लान'),
+              icon: ShieldCheck,
+            },
+            {
+              id: 'notes',
+              label: `${tr('Shift Notes', 'शिफ्ट नोट्स')} (${notes.length})`,
+              icon: FileText,
+            },
           ].map((t) => {
             const Icon = t.icon;
             return (
@@ -820,13 +1077,13 @@ export function AssignmentCareWorkspacePage() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id as any)}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition-colors cursor-pointer ${
                   tab === t.id
-                    ? 'border-[#145DA0] bg-[#145DA0] text-white'
-                    : 'border-slate-200 bg-white text-[#4A5D75] hover:bg-slate-50'
+                    ? 'border-[#214C38] bg-[#214C38] text-white'
+                    : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-4 w-4 shrink-0" />
                 {t.label}
               </button>
             );
@@ -1064,12 +1321,14 @@ export function AssignmentCareWorkspacePage() {
           </div>
         )}
 
-        {/* SECTION B: DAILY CARE TASKS */}
+        {/* SECTION B: 2-HOURLY SHIFT TASKS (LARGE ONE-TAP CHECKBOXES) */}
         {tab === 'tasks' && (
           <div className="space-y-4">
             {isAdmin && (
-              <SurfaceCard className="p-5">
-                <h3 className="text-sm font-bold text-[#172B4D]">Admin: Add Configured Daily Care Task</h3>
+              <SurfaceCard className="p-4 sm:p-5">
+                <h3 className="text-sm font-bold text-[#29332D]">
+                  {tr('Admin: Add Configured Shift Task', 'एडमिन: शिफ्ट कार्य जोड़ें')}
+                </h3>
                 <form onSubmit={(e) => void handleAddAdminTask(e)} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
                   <select
                     value={newTask.task_key}
@@ -1082,7 +1341,7 @@ export function AssignmentCareWorkspacePage() {
                         scheduled_time: found?.defaultTime || prev.scheduled_time,
                       }));
                     }}
-                    className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs"
+                    className="h-10 rounded-xl border border-[#DCE8DF] bg-white px-3 text-xs"
                   >
                     {taskCatalog.map((c) => (
                       <option key={c.key} value={c.key}>
@@ -1090,317 +1349,550 @@ export function AssignmentCareWorkspacePage() {
                       </option>
                     ))}
                   </select>
-                  <input
-                    type="text"
-                    required
+                  <VoiceInputWrapper
                     value={newTask.task_label}
-                    onChange={(e) => setNewTask({ ...newTask, task_label: e.target.value })}
-                    placeholder="Task activity name"
-                    className="h-9 rounded-lg border border-slate-300 px-3 text-xs"
-                  />
+                    onChange={(val) => setNewTask((prev) => ({ ...prev, task_label: val }))}
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={newTask.task_label}
+                      onChange={(e) => setNewTask({ ...newTask, task_label: e.target.value })}
+                      placeholder="Task activity name"
+                      className="h-10 w-full rounded-xl border border-[#DCE8DF] px-3 text-xs"
+                    />
+                  </VoiceInputWrapper>
                   <div className="flex gap-2">
                     <input
                       type="date"
                       required
                       value={newTask.task_date}
                       onChange={(e) => setNewTask({ ...newTask, task_date: e.target.value })}
-                      className="h-9 flex-1 rounded-lg border border-slate-300 px-2 text-xs"
+                      className="h-10 flex-1 rounded-xl border border-[#DCE8DF] px-2 text-xs"
                     />
                     <input
                       type="time"
                       required
                       value={newTask.scheduled_time}
                       onChange={(e) => setNewTask({ ...newTask, scheduled_time: e.target.value })}
-                      className="h-9 w-24 rounded-lg border border-slate-300 px-2 text-xs"
+                      className="h-10 w-24 rounded-xl border border-[#DCE8DF] px-2 text-xs"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={addTaskBusy}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white hover:bg-[#193B2B] cursor-pointer"
                   >
                     {addTaskBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                    Add Task
+                    {tr('Add Task', 'कार्य जोड़ें')}
                   </button>
                 </form>
               </SurfaceCard>
             )}
 
             {!clinicalUnlocked ? (
-              <SurfaceCard className="p-8 text-center text-xs text-slate-500">
-                Daily care tasks unlock once Maruti Dreamkits Admin sets this assignment to Active.
-              </SurfaceCard>
-            ) : tasks.length === 0 ? (
-              <SurfaceCard className="p-8 text-center text-xs text-slate-500">
-                No daily care tasks configured yet for this assignment.
+              <SurfaceCard className="p-8 text-center text-xs text-[#5A6C62]">
+                {tr(
+                  '2-hourly shift tasks unlock once Maruti Dreamkits Admin sets this assignment to Active.',
+                  'एडमिन द्वारा असाइनमेंट सक्रिय करते ही 2-घंटे के कार्य अनलॉक हो जाएंगे।'
+                )}
               </SurfaceCard>
             ) : (
-              <div className="space-y-3">
-                {tasks.map((t: any) => {
-                  const isEditing = editingTaskId === t.id;
-                  return (
-                    <SurfaceCard key={t.id} className="p-4">
-                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-[#145DA0]">
-                              {t.task_date} • {t.scheduled_time}
-                            </span>
-                            <StatusBadge status={t.completion_status} />
-                          </div>
-                          <h4 className="mt-1 text-sm font-bold text-[#172B4D]">{t.task_label}</h4>
-                          {t.actual_completion_time && (
-                            <p className="mt-0.5 text-xs text-emerald-700">
-                              Completed / updated at: {t.actual_completion_time}
-                            </p>
-                          )}
-                          {t.nurse_remarks && (
-                            <p className="mt-1 text-xs text-[#4A5D75]">
-                              <strong>Nurse Remarks:</strong> {t.nurse_remarks}
-                            </p>
-                          )}
-                          {t.exception_reason && (
-                            <p className="mt-1 rounded bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                              <strong>Exception / Non-Completion Reason:</strong> {t.exception_reason}
-                            </p>
-                          )}
-                        </div>
+              <>
+                {/* Shift Checklist Progress Bar */}
+                <SurfaceCard className="border-[#C5DEC9] bg-[#E4F1E7]/50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-[#29332D]">
+                        {tr('2-Hourly Shift Care Checklist', '2-घंटे की शिफ्ट देखभाल चेकलिस्ट')}
+                      </p>
+                      <p className="text-xs text-[#4A5A52]">
+                        {tr(
+                          'Tap any row checkbox once to mark completed with timestamp, or open Notes for exceptions.',
+                          'समय के साथ पूर्ण चिह्नित करने के लिए चेकबॉक्स पर एक बार टैप करें।'
+                        )}
+                      </p>
+                    </div>
+                    <span className="font-mono text-base font-extrabold text-[#214C38] tabular-nums">
+                      {completedTaskCount} / {effectiveTasks.length} {tr('Done', 'पूर्ण')}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/80">
+                    <div
+                      className="h-full rounded-full bg-[#214C38] transition-all duration-300"
+                      style={{
+                        width: `${effectiveTasks.length ? Math.round((completedTaskCount / effectiveTasks.length) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </SurfaceCard>
 
-                        {canWrite && !isEditing && (
+                <div className="space-y-2.5">
+                  {effectiveTasks.map((t: any) => {
+                    const isEditing = editingTaskId === t.id;
+                    const isDone = t.completion_status === 'Completed' || t.status === 'Completed';
+                    const isToggling = quickToggleId === t.id;
+                    return (
+                      <SurfaceCard
+                        key={t.id}
+                        className={`p-3.5 sm:p-4 transition-colors ${
+                          isDone ? 'border-[#C5DEC9] bg-[#E4F1E7]/35' : 'border-[#DCE8DF] bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {/* Large 44px+ One-Tap Checkbox */}
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingTaskId(t.id);
-                              setTaskDraft({
-                                completion_status: t.completion_status === 'Pending' ? 'Completed' : t.completion_status,
-                                actual_completion_time: t.actual_completion_time || new Date().toTimeString().slice(0, 5),
-                                nurse_remarks: t.nurse_remarks || '',
-                                exception_reason: t.exception_reason || '',
-                              });
-                            }}
-                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#145DA0] bg-white px-3 text-xs font-semibold text-[#145DA0] hover:bg-[#E8F4FB]"
+                            disabled={!canWrite || isToggling}
+                            onClick={() => void handleQuickToggleTask(t)}
+                            aria-label={isDone ? 'Mark task pending' : 'Mark task completed'}
+                            className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isDone
+                                ? 'border-[#214C38] bg-[#214C38] text-white'
+                                : 'border-[#8EAA91] bg-[#F8F7F1] text-transparent hover:border-[#214C38] hover:bg-[#E4F1E7]'
+                            }`}
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Record Status
+                            {isToggling ? (
+                              <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" />
+                            ) : (
+                              <CheckCircle2 className={`h-6 w-6 ${isDone ? 'text-white' : 'text-[#8EAA91]/40'}`} />
+                            )}
                           </button>
-                        )}
-                      </div>
 
-                      {canWrite && isEditing && (
-                        <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5">
-                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div>
-                              <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Completion Status</label>
-                              <select
-                                value={taskDraft.completion_status}
-                                onChange={(e) => setTaskDraft({ ...taskDraft, completion_status: e.target.value })}
-                                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold"
-                              >
-                                {(meta?.careTaskStatuses || [
-                                  'Pending',
-                                  'Completed',
-                                  'Partially Completed',
-                                  'Not Completed',
-                                  'Skipped - Exception',
-                                ]).map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                              </select>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center gap-1 rounded-md bg-[#F8F7F1] px-2 py-0.5 font-mono text-xs font-bold text-[#214C38] tabular-nums">
+                                  <Clock className="h-3 w-3" /> {t.scheduled_time}
+                                </span>
+                                <StatusBadge status={t.completion_status || 'Pending'} />
+                                {t.actual_completion_time && (
+                                  <span className="font-mono text-xs font-medium text-[#214C38] tabular-nums">
+                                    ✓ {t.actual_completion_time}
+                                  </span>
+                                )}
+                              </div>
+
+                              {canWrite && !isEditing && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingTaskId(t.id);
+                                    setTaskDraft({
+                                      completion_status: t.completion_status === 'Pending' ? 'Completed' : t.completion_status,
+                                      actual_completion_time: t.actual_completion_time || new Date().toTimeString().slice(0, 5),
+                                      nurse_remarks: t.nurse_remarks || '',
+                                      exception_reason: t.exception_reason || '',
+                                    });
+                                  }}
+                                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-[#DCE8DF] bg-white px-2.5 text-xs font-semibold text-[#29332D] hover:bg-[#F8F7F1] cursor-pointer"
+                                >
+                                  {tr('Notes / Exception', 'नोट / अपवाद')}
+                                </button>
+                              )}
                             </div>
-                            <div>
-                              <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Actual Time</label>
-                              <input
-                                type="time"
-                                value={taskDraft.actual_completion_time}
-                                onChange={(e) => setTaskDraft({ ...taskDraft, actual_completion_time: e.target.value })}
-                                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Nurse Remarks</label>
-                            <input
-                              type="text"
-                              value={taskDraft.nurse_remarks}
-                              onChange={(e) => setTaskDraft({ ...taskDraft, nurse_remarks: e.target.value })}
-                              placeholder="Patient tolerated well, completed as instructed..."
-                              className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
-                            />
-                          </div>
-                          {(taskDraft.completion_status === 'Not Completed' ||
-                            taskDraft.completion_status === 'Skipped - Exception') && (
-                            <div>
-                              <label className="mb-1 block text-xs font-semibold text-amber-900">
-                                Exception / Reason for Non-Completion * (notifies Admin)
-                              </label>
-                              <textarea
-                                rows={2}
-                                value={taskDraft.exception_reason}
-                                onChange={(e) => setTaskDraft({ ...taskDraft, exception_reason: e.target.value })}
-                                placeholder="Explain why this activity could not be completed..."
-                                className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs"
-                              />
-                            </div>
-                          )}
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingTaskId(null)}
-                              className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700"
+
+                            <h4
+                              className={`mt-1.5 text-sm font-bold sm:text-base ${
+                                isDone ? 'text-[#214C38] line-through decoration-[#8EAA91]' : 'text-[#29332D]'
+                              }`}
                             >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={taskBusy}
-                              onClick={() => void handleSaveTask(t.id)}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
-                            >
-                              {taskBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                              Save Task Entry
-                            </button>
+                              {t.task_label}
+                            </h4>
+
+                            {t.nurse_remarks && (
+                              <p className="mt-1 text-xs text-[#4A5A52]">
+                                <strong>{tr('Remarks', 'टिप्पणी')}:</strong> {t.nurse_remarks}
+                              </p>
+                            )}
+                            {t.exception_reason && (
+                              <p className="mt-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                                <strong>{tr('Exception', 'अपवाद')}:</strong> {t.exception_reason}
+                              </p>
+                            )}
                           </div>
                         </div>
-                      )}
-                    </SurfaceCard>
-                  );
-                })}
-              </div>
+
+                        {canWrite && isEditing && (
+                          <div className="mt-3 space-y-3 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3.5">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              <div>
+                                <label className="mb-1 block text-xs font-semibold text-[#29332D]">
+                                  {tr('Completion Status', 'स्थिति')}
+                                </label>
+                                <select
+                                  value={taskDraft.completion_status}
+                                  onChange={(e) => setTaskDraft({ ...taskDraft, completion_status: e.target.value })}
+                                  className="h-10 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-xs font-semibold"
+                                >
+                                  {(meta?.careTaskStatuses || [
+                                    'Pending',
+                                    'Completed',
+                                    'Partially Completed',
+                                    'Not Completed',
+                                    'Skipped - Exception',
+                                  ]).map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs font-semibold text-[#29332D]">
+                                  {tr('Actual Time', 'वास्तविक समय')}
+                                </label>
+                                <input
+                                  type="time"
+                                  value={taskDraft.actual_completion_time}
+                                  onChange={(e) => setTaskDraft({ ...taskDraft, actual_completion_time: e.target.value })}
+                                  className="h-10 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-xs"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-xs font-semibold text-[#29332D]">
+                                {tr('Nurse Remarks', 'नर्स टिप्पणी')}
+                              </label>
+                              <VoiceInputWrapper
+                                value={taskDraft.nurse_remarks}
+                                onChange={(val) => setTaskDraft((prev) => ({ ...prev, nurse_remarks: val }))}
+                              >
+                                <input
+                                  type="text"
+                                  value={taskDraft.nurse_remarks}
+                                  onChange={(e) => setTaskDraft({ ...taskDraft, nurse_remarks: e.target.value })}
+                                  placeholder={tr(
+                                    'Patient tolerated well, completed as instructed...',
+                                    'मरीज़ की स्थिति सामान्य रही, निर्देशानुसार पूर्ण...'
+                                  )}
+                                  className="h-10 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-xs"
+                                />
+                              </VoiceInputWrapper>
+                            </div>
+                            {(taskDraft.completion_status === 'Not Completed' ||
+                              taskDraft.completion_status === 'Skipped - Exception') && (
+                              <div>
+                                <label className="mb-1 block text-xs font-semibold text-amber-900">
+                                  {tr('Exception Reason * (notifies Admin)', 'अपवाद का कारण * (एडमिन को सूचित)')}
+                                </label>
+                                <VoiceInputWrapper
+                                  value={taskDraft.exception_reason}
+                                  onChange={(val) => setTaskDraft((prev) => ({ ...prev, exception_reason: val }))}
+                                  align="top"
+                                  showLabels
+                                >
+                                  <textarea
+                                    rows={2}
+                                    value={taskDraft.exception_reason}
+                                    onChange={(e) => setTaskDraft({ ...taskDraft, exception_reason: e.target.value })}
+                                    placeholder="Explain why this activity could not be completed..."
+                                    className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs"
+                                  />
+                                </VoiceInputWrapper>
+                              </div>
+                            )}
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingTaskId(null)}
+                                className="h-9 rounded-xl border border-[#DCE8DF] bg-white px-3.5 text-xs font-semibold text-[#4A5A52] cursor-pointer"
+                              >
+                                {tr('Cancel', 'रद्द करें')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={taskBusy}
+                                onClick={() =>
+                                  void handleSaveTask(t.id, {
+                                    task_label: t.task_label,
+                                    scheduled_time: t.scheduled_time,
+                                    task_date: t.task_date,
+                                  })
+                                }
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white hover:bg-[#193B2B] cursor-pointer"
+                              >
+                                {taskBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                                {tr('Save Entry', 'सहेजें')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </SurfaceCard>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </div>
         )}
 
-        {/* SECTION C: VITAL SIGNS RECORDING */}
+        {/* SECTION C: QUICK SHIFT VITALS (BP, PULSE, SPO2, TEMP) WITH AUTO OUT-OF-RANGE WARNINGS */}
         {tab === 'vitals' && (
           <div className="space-y-4">
-            <InlineNotice tone="info" title="Vital Signs Recording & Review Governance">
-              Automated validation checks format and flags unusual or incomplete values for Maruti Dreamkits Admin & Clinical Reviewer attention only. This system does not generate medical diagnoses or treatment instructions.
-            </InlineNotice>
-
             {canWrite && (
-              <SurfaceCard className="p-5">
-                <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#172B4D]">
-                  <Activity className="h-4 w-4 text-[#145DA0]" /> Record Vital Sign Reading
-                </h3>
-                <form onSubmit={(e) => void handleRecordVital(e)} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <SurfaceCard className="border-[#C5DEC9] p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Vital Parameter *</label>
-                    <select
-                      value={vitalForm.vital_type}
-                      onChange={(e) => {
-                        const found = vitalCatalog.find((v) => v.key === e.target.value);
-                        setVitalForm((prev) => ({
-                          ...prev,
-                          vital_type: e.target.value,
-                          vital_label: found?.label || prev.vital_label,
-                          unit: found?.unit || '',
-                        }));
-                      }}
-                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold"
+                    <h3 className="flex items-center gap-2 text-base font-bold text-[#29332D]">
+                      <HeartPulse className="h-5 w-5 text-[#214C38]" />
+                      {tr('Quick Shift Vitals Entry', 'त्वरित शिफ्ट वाइटल्स दर्ज करें')}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[#5A6C62]">
+                      {tr(
+                        'Enter any combination of BP, Pulse, SpO2, or Temp. Out-of-range values trigger instant safety warnings.',
+                        'बीपी, पल्स, SpO2 या तापमान दर्ज करें। असामान्य मान पर तुरंत सुरक्षा चेतावनी दिखेगी।'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={(e) => void handleSaveQuickVitals(e)} className="mt-4 space-y-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {/* Blood Pressure (Sys / Dia) */}
+                    <div
+                      className={`rounded-xl border p-3 transition-colors ${
+                        liveVitalWarnings.some((w) => w.field === 'BP')
+                          ? 'border-amber-400 bg-amber-50/70'
+                          : 'border-[#DCE8DF] bg-[#F8F7F1]'
+                      }`}
                     >
-                      {vitalCatalog.map((v) => (
-                        <option key={v.key} value={v.key}>
-                          {v.label} {v.unit ? `(${v.unit})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">
-                      Recorded Value * {vitalForm.unit ? `(${vitalForm.unit})` : ''}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode={
-                        vitalForm.vital_type === 'blood_pressure' || vitalForm.vital_type === 'other_vital'
-                          ? 'text'
-                          : 'decimal'
-                      }
-                      required
-                      value={vitalForm.recorded_value}
-                      onChange={(e) => setVitalForm({ ...vitalForm, recorded_value: e.target.value })}
-                      placeholder={
-                        vitalCatalog.find((v) => v.key === vitalForm.vital_type)?.placeholder || 'Enter value'
-                      }
-                      className="h-9 w-full rounded-lg border border-slate-300 px-3 font-mono text-xs"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Date *</label>
+                      <label className="block text-xs font-bold text-[#29332D]">
+                        {tr('Blood Pressure (mmHg)', 'ब्लड प्रेशर (mmHg)')}
+                      </label>
+                      <p className="text-[11px] text-[#5A6C62]">{tr('Normal: 90–139 / 60–89', 'सामान्य: 90–139 / 60–89')}</p>
+                      <div className="mt-2 flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={40}
+                          max={260}
+                          placeholder="120"
+                          value={quickVitals.bpSys}
+                          onChange={(e) => setQuickVitals((p) => ({ ...p, bpSys: e.target.value }))}
+                          aria-label="Systolic BP"
+                          className="h-12 w-full rounded-xl border border-[#DCE8DF] bg-white px-2.5 text-center font-mono text-base font-bold text-[#29332D] tabular-nums focus:border-[#214C38] focus:outline-none"
+                        />
+                        <span className="font-mono text-lg font-bold text-[#5A6C62]">/</span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={30}
+                          max={160}
+                          placeholder="80"
+                          value={quickVitals.bpDia}
+                          onChange={(e) => setQuickVitals((p) => ({ ...p, bpDia: e.target.value }))}
+                          aria-label="Diastolic BP"
+                          className="h-12 w-full rounded-xl border border-[#DCE8DF] bg-white px-2.5 text-center font-mono text-base font-bold text-[#29332D] tabular-nums focus:border-[#214C38] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Pulse Rate */}
+                    <div
+                      className={`rounded-xl border p-3 transition-colors ${
+                        liveVitalWarnings.some((w) => w.field === 'Pulse')
+                          ? 'border-amber-400 bg-amber-50/70'
+                          : 'border-[#DCE8DF] bg-[#F8F7F1]'
+                      }`}
+                    >
+                      <label className="block text-xs font-bold text-[#29332D]">
+                        {tr('Pulse (bpm)', 'पल्स (bpm)')}
+                      </label>
+                      <p className="text-[11px] text-[#5A6C62]">{tr('Normal: 60–100 bpm', 'सामान्य: 60–100 bpm')}</p>
                       <input
-                        type="date"
-                        required
-                        value={vitalForm.recorded_date}
-                        onChange={(e) => setVitalForm({ ...vitalForm, recorded_date: e.target.value })}
-                        className="h-9 w-full rounded-lg border border-slate-300 px-2 text-xs"
+                        type="number"
+                        inputMode="numeric"
+                        min={20}
+                        max={220}
+                        placeholder="76"
+                        value={quickVitals.pulse}
+                        onChange={(e) => setQuickVitals((p) => ({ ...p, pulse: e.target.value }))}
+                        className="mt-2 h-12 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-center font-mono text-base font-bold text-[#29332D] tabular-nums focus:border-[#214C38] focus:outline-none"
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Time *</label>
+
+                    {/* SpO2 */}
+                    <div
+                      className={`rounded-xl border p-3 transition-colors ${
+                        liveVitalWarnings.some((w) => w.field === 'SpO2')
+                          ? 'border-red-400 bg-red-50/70'
+                          : 'border-[#DCE8DF] bg-[#F8F7F1]'
+                      }`}
+                    >
+                      <label className="block text-xs font-bold text-[#29332D]">
+                        {tr('SpO2 (%)', 'ऑक्सीजन SpO2 (%)')}
+                      </label>
+                      <p className="text-[11px] text-[#5A6C62]">{tr('Normal: 95–100%', 'सामान्य: 95–100%')}</p>
                       <input
-                        type="time"
-                        required
-                        value={vitalForm.recorded_time}
-                        onChange={(e) => setVitalForm({ ...vitalForm, recorded_time: e.target.value })}
-                        className="h-9 w-full rounded-lg border border-slate-300 px-2 text-xs"
+                        type="number"
+                        inputMode="numeric"
+                        min={50}
+                        max={100}
+                        placeholder="98"
+                        value={quickVitals.spo2}
+                        onChange={(e) => setQuickVitals((p) => ({ ...p, spo2: e.target.value }))}
+                        className="mt-2 h-12 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-center font-mono text-base font-bold text-[#29332D] tabular-nums focus:border-[#214C38] focus:outline-none"
+                      />
+                    </div>
+
+                    {/* Temperature */}
+                    <div
+                      className={`rounded-xl border p-3 transition-colors ${
+                        liveVitalWarnings.some((w) => w.field === 'Temp')
+                          ? 'border-amber-400 bg-amber-50/70'
+                          : 'border-[#DCE8DF] bg-[#F8F7F1]'
+                      }`}
+                    >
+                      <label className="block text-xs font-bold text-[#29332D]">
+                        {tr('Temperature (°F)', 'तापमान (°F)')}
+                      </label>
+                      <p className="text-[11px] text-[#5A6C62]">{tr('Normal: 96.5–100.3°F', 'सामान्य: 96.5–100.3°F')}</p>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.1"
+                        min={90}
+                        max={108}
+                        placeholder="98.4"
+                        value={quickVitals.temp}
+                        onChange={(e) => setQuickVitals((p) => ({ ...p, temp: e.target.value }))}
+                        className="mt-2 h-12 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-center font-mono text-base font-bold text-[#29332D] tabular-nums focus:border-[#214C38] focus:outline-none"
                       />
                     </div>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Optional Remarks</label>
-                    <input
-                      type="text"
-                      value={vitalForm.remarks}
-                      onChange={(e) => setVitalForm({ ...vitalForm, remarks: e.target.value })}
-                      placeholder="e.g., Measured at rest, sitting position..."
-                      className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
-                    />
-                  </div>
-                  <div className="flex items-end">
+
+                  {/* Live Automatic Out-of-Range Clinical Warnings */}
+                  {liveVitalWarnings.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+                      <p className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-amber-900">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                        {tr('Automatic Out-of-Range Alert', 'असामान्य वाइटल चेतावनी')}
+                      </p>
+                      <ul className="space-y-1 text-xs font-medium text-amber-950">
+                        {liveVitalWarnings.map((w) => (
+                          <li key={w.field} className={w.urgent ? 'font-bold text-red-800' : ''}>
+                            • {w.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <VoiceInputWrapper
+                      value={quickVitals.remarks}
+                      onChange={(val) => setQuickVitals((p) => ({ ...p, remarks: val }))}
+                      className="flex-1"
+                    >
+                      <input
+                        type="text"
+                        value={quickVitals.remarks}
+                        onChange={(e) => setQuickVitals((p) => ({ ...p, remarks: e.target.value }))}
+                        placeholder={tr(
+                          'Optional shift note (e.g., Patient resting comfortably, seated)...',
+                          'वैकल्पिक शिफ्ट नोट (जैसे: मरीज़ आराम से बैठा है)...'
+                        )}
+                        className="h-12 w-full rounded-xl border border-[#DCE8DF] bg-white px-3.5 text-sm text-[#29332D] focus:border-[#214C38] focus:outline-none"
+                      />
+                    </VoiceInputWrapper>
                     <button
                       type="submit"
-                      disabled={vitalBusy}
-                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B] disabled:opacity-60"
+                      disabled={quickVitalBusy}
+                      className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#214C38] px-6 text-sm font-bold text-white shadow-sm hover:bg-[#193B2B] disabled:opacity-60 cursor-pointer"
                     >
-                      {vitalBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      Save Vital Entry
+                      {quickVitalBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Activity className="h-4 w-4" />}
+                      {tr('Save Shift Vitals', 'शिफ्ट वाइटल्स सहेजें')}
                     </button>
                   </div>
                 </form>
+
+                {/* Collapsible Other Vital Parameter (Blood Sugar, Resp Rate, Intake/Output) */}
+                <details className="mt-4 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1]/60 p-3">
+                  <summary className="cursor-pointer text-xs font-bold text-[#214C38]">
+                    {tr('+ Log Other Parameter (Blood Sugar, Respiratory Rate, Intake/Output)', '+ अन्य पैरामीटर दर्ज करें (ब्लड शुगर, श्वसन दर, इनटेक/आउटपुट)')}
+                  </summary>
+                  <form onSubmit={(e) => void handleRecordVital(e)} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#29332D]">Parameter</label>
+                      <select
+                        value={vitalForm.vital_type}
+                        onChange={(e) => {
+                          const found = vitalCatalog.find((v) => v.key === e.target.value);
+                          setVitalForm((prev) => ({
+                            ...prev,
+                            vital_type: e.target.value,
+                            vital_label: found?.label || prev.vital_label,
+                            unit: found?.unit || '',
+                          }));
+                        }}
+                        className="h-10 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 text-xs font-semibold"
+                      >
+                        {vitalCatalog.map((v) => (
+                          <option key={v.key} value={v.key}>
+                            {v.label} {v.unit ? `(${v.unit})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#29332D]">
+                        Value {vitalForm.unit ? `(${vitalForm.unit})` : ''}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={vitalForm.recorded_value}
+                        onChange={(e) => setVitalForm({ ...vitalForm, recorded_value: e.target.value })}
+                        placeholder={vitalCatalog.find((v) => v.key === vitalForm.vital_type)?.placeholder || 'Enter value'}
+                        className="h-10 w-full rounded-xl border border-[#DCE8DF] bg-white px-3 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="submit"
+                        disabled={vitalBusy}
+                        className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white hover:bg-[#193B2B] disabled:opacity-60 cursor-pointer"
+                      >
+                        {vitalBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        {tr('Add Reading', 'रीडिंग जोड़ें')}
+                      </button>
+                    </div>
+                  </form>
+                </details>
               </SurfaceCard>
             )}
 
             {!clinicalUnlocked ? (
-              <SurfaceCard className="p-8 text-center text-xs text-slate-500">
-                Vital sign logs unlock once this assignment is Active.
+              <SurfaceCard className="p-8 text-center text-xs text-[#5A6C62]">
+                {tr('Vital sign logs unlock once this assignment is Active.', 'असाइनमेंट सक्रिय होने पर वाइटल लॉग खुल जाएंगे।')}
               </SurfaceCard>
             ) : vitals.length === 0 ? (
-              <SurfaceCard className="p-8 text-center text-xs text-slate-500">
-                No vital signs recorded on this assignment yet.
+              <SurfaceCard className="p-8 text-center text-xs text-[#5A6C62]">
+                {tr('No vital signs recorded on this shift yet.', 'इस शिफ्ट में अभी कोई वाइटल दर्ज नहीं है।')}
               </SurfaceCard>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {vitals.map((v: any) => (
                   <SurfaceCard
                     key={v.id}
-                    className={`p-4 ${v.is_unusual ? 'border-amber-300 bg-amber-50/40' : ''}`}
+                    className={`p-4 ${v.is_unusual ? 'border-amber-300 bg-amber-50/45' : 'border-[#DCE8DF]'}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-[#172B4D]">{v.vital_label}</span>
-                        <span className="rounded-md bg-[#E8F4FB] px-2.5 py-0.5 font-mono text-sm font-extrabold text-[#145DA0]">
+                        <span className="text-sm font-bold text-[#29332D]">{v.vital_label}</span>
+                        <span className="rounded-lg bg-[#E4F1E7] px-2.5 py-0.5 font-mono text-sm font-extrabold text-[#214C38] tabular-nums">
                           {v.recorded_value} {v.unit}
                         </span>
                         {Boolean(v.is_unusual) && (
                           <span className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
-                            <AlertTriangle className="h-3 w-3" /> Flagged for Review
+                            <AlertTriangle className="h-3 w-3" /> {tr('Out-of-Range Flag', 'असामान्य मान')}
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-xs text-slate-500">
-                        {v.recorded_date} {v.recorded_time} • Nurse #{v.nurse_id} ({v.nurse_name})
+                      <span className="font-mono text-xs text-[#5A6C62] tabular-nums">
+                        {v.recorded_date} {v.recorded_time}
+                        {v.nurse_name ? ` · ${v.nurse_name}` : ''}
                       </span>
                     </div>
                     {v.flag_reason && (
@@ -1409,8 +1901,8 @@ export function AssignmentCareWorkspacePage() {
                       </p>
                     )}
                     {v.remarks && (
-                      <p className="mt-1.5 text-xs text-[#4A5D75]">
-                        <strong>Remarks:</strong> {v.remarks}
+                      <p className="mt-1.5 text-xs text-[#4A5A52]">
+                        <strong>{tr('Remarks', 'टिप्पणी')}:</strong> {v.remarks}
                       </p>
                     )}
                   </SurfaceCard>
@@ -1443,27 +1935,40 @@ export function AssignmentCareWorkspacePage() {
                         </option>
                       ))}
                     </select>
-                    <input
-                      type="text"
-                      required
-                      minLength={3}
+                    <VoiceInputWrapper
                       value={noteForm.title}
-                      onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
-                      placeholder="Concise heading (e.g., Morning Shift Handover, Dressing Observation)..."
-                      className="h-9 rounded-lg border border-slate-300 px-3 text-xs sm:col-span-2"
-                    />
+                      onChange={(val) => setNoteForm((prev) => ({ ...prev, title: val }))}
+                      className="sm:col-span-2"
+                    >
+                      <input
+                        type="text"
+                        required
+                        minLength={3}
+                        value={noteForm.title}
+                        onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
+                        placeholder="Concise heading (e.g., Morning Shift Handover, Dressing Observation)..."
+                        className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                      />
+                    </VoiceInputWrapper>
                   </div>
-                  <textarea
-                    rows={3}
-                    required
-                    minLength={6}
+                  <VoiceInputWrapper
                     value={noteForm.content}
-                    onChange={(e) => setNoteForm({ ...noteForm, content: e.target.value })}
-                    placeholder="Record factual clinical observations, care updates, handover details, or incidents..."
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                  />
+                    onChange={(val) => setNoteForm((prev) => ({ ...prev, content: val }))}
+                    align="top"
+                    showLabels
+                  >
+                    <textarea
+                      rows={3}
+                      required
+                      minLength={6}
+                      value={noteForm.content}
+                      onChange={(e) => setNoteForm({ ...noteForm, content: e.target.value })}
+                      placeholder="Record factual clinical observations, care updates, handover details, or incidents..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </VoiceInputWrapper>
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <label className="flex items-center gap-2 text-xs font-semibold text-[#172B4D]">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#29332D]">
                       <input
                         type="checkbox"
                         checked={
@@ -1472,14 +1977,14 @@ export function AssignmentCareWorkspacePage() {
                           noteForm.note_type === 'Admin Attention'
                         }
                         onChange={(e) => setNoteForm({ ...noteForm, requires_admin_attention: e.target.checked })}
-                        className="h-4 w-4 rounded border-slate-300 text-[#145DA0]"
+                        className="h-4 w-4 rounded border-[#DCE8DF] text-[#214C38]"
                       />
                       Escalate for Maruti Dreamkits Admin & Clinical Reviewer Attention
                     </label>
                     <button
                       type="submit"
                       disabled={noteBusy}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D] disabled:opacity-60"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#214C38] px-4 text-xs font-bold text-white hover:bg-[#193B2B] disabled:opacity-60 cursor-pointer"
                     >
                       {noteBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       Save Immutable Note
@@ -1589,41 +2094,45 @@ export function AssignmentCareWorkspacePage() {
             </div>
             <form onSubmit={(e) => void handleSubmitAmendment(e)} className="mt-4 space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Amendment Reason *</label>
-                <input
-                  type="text"
-                  required
-                  minLength={4}
-                  value={amendReason}
-                  onChange={(e) => setAmendReason(e.target.value)}
-                  placeholder="e.g., Clarifying fluid intake timestamp from 10:15 AM to 10:45 AM"
-                  className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
-                />
+                <label className="mb-1 block text-xs font-semibold text-[#29332D]">Amendment Reason *</label>
+                <VoiceInputWrapper value={amendReason} onChange={setAmendReason}>
+                  <input
+                    type="text"
+                    required
+                    minLength={4}
+                    value={amendReason}
+                    onChange={(e) => setAmendReason(e.target.value)}
+                    placeholder="e.g., Clarifying fluid intake timestamp from 10:15 AM to 10:45 AM"
+                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs"
+                  />
+                </VoiceInputWrapper>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#172B4D]">Amended Clinical Addendum *</label>
-                <textarea
-                  rows={4}
-                  required
-                  minLength={6}
-                  value={amendContent}
-                  onChange={(e) => setAmendContent(e.target.value)}
-                  placeholder="Write the supplemental or corrected observation..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
+                <label className="mb-1 block text-xs font-semibold text-[#29332D]">Amended Clinical Addendum *</label>
+                <VoiceInputWrapper value={amendContent} onChange={setAmendContent} align="top" showLabels>
+                  <textarea
+                    rows={4}
+                    required
+                    minLength={6}
+                    value={amendContent}
+                    onChange={(e) => setAmendContent(e.target.value)}
+                    placeholder="Write the supplemental or corrected observation..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </VoiceInputWrapper>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setAmendNote(null)}
-                  className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700"
+                  className="h-9 rounded-lg border border-[#DCE8DF] bg-white px-4 text-xs font-semibold text-[#29332D]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={amendBusy}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#145DA0] px-4 text-xs font-semibold text-white hover:bg-[#0F487D]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
                 >
                   {amendBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Append Amendment

@@ -40,6 +40,20 @@ export interface PortalMeta {
     prompt: string;
     options?: string[];
   }[];
+  oralCompetencyScenarios?: {
+    id: 'oral_suctioning' | 'oral_catheter' | 'oral_ryles_tube';
+    title: string;
+    titleHi: string;
+    domain: string;
+    prompt: string;
+    promptHi: string;
+    checklist: {
+      infectionControl: string;
+      patientPositioning: string;
+      tubeOrCatheterVerification: string;
+      redFlagStopSigns: string;
+    };
+  }[];
   assessmentCentres: string[];
   assessmentSlots: string[];
   workingDays?: string[];

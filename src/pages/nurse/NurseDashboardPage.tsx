@@ -118,108 +118,94 @@ export function NurseDashboardPage() {
           ? `${verifiedSkillsCount}/${totalSkillsCount} Verified`
           : 'Self-Declared';
 
-  // Compute Next Most Important Action prominently
-  const nextAction = (() => {
+  // 4-Step Verification Readiness Progress (Exact Launch Onboarding Model)
+  const readinessSteps = [
+    {
+      num: 1,
+      title: tr('Basic Profile & Locality', 'मूल प्रोफ़ाइल और क्षेत्र'),
+      detail:
+        profile.city || profile.locality
+          ? `${[profile.locality, profile.city].filter(Boolean).join(', ')}${profile.qualification ? ` · ${profile.qualification}` : ''}`
+          : tr('Name, city/locality & qualification', 'नाम, शहर/क्षेत्र और योग्यता'),
+      done: Boolean((completion.personalDone ?? completion.step1Done) && (profile.city || profile.locality || completion.professionalDone)),
+      href: '/nurse/profile',
+      icon: UserRound,
+    },
+    {
+      num: 2,
+      title: tr('ID & Nursing Council Documents', 'पहचान और नर्सिंग काउंसिल दस्तावेज़'),
+      detail: `${completion.uploadedRequiredCount ?? 0}/${completion.totalRequiredDocs ?? 2} ${tr('mandatory docs uploaded', 'अनिवार्य दस्तावेज़ अपलोड')}`,
+      done: Boolean(completion.documentsDone ?? completion.docsDone),
+      href: '/nurse/documents',
+      icon: FileText,
+    },
+    {
+      num: 3,
+      title: tr('Police Verification Details', 'पुलिस सत्यापन विवरण'),
+      detail: police?.status
+        ? `${tr('Status', 'स्थिति')}: ${police.status}`
+        : tr('Consent & background details', 'सहमति और पृष्ठभूमि विवरण'),
+      done: Boolean(completion.policeDone),
+      href: '/nurse/police-verification',
+      icon: ShieldCheck,
+    },
+    {
+      num: 4,
+      title: tr('Clinical Safety Check', 'क्लिनिकल सुरक्षा जांच'),
+      detail: screening?.completed_at
+        ? `${tr('Score', 'स्कोर')}: ${screening.knowledge_score ?? 0}%`
+        : tr('10-question patient safety check', '10-प्रश्नों की रोगी सुरक्षा जांच'),
+      done: Boolean(completion.screeningDone),
+      href: '/nurse/screening',
+      icon: ClipboardCheck,
+    },
+  ];
+
+  const completedReadinessCount = readinessSteps.filter((s) => s.done).length;
+  const readinessPercent = Math.round((completedReadinessCount / readinessSteps.length) * 100);
+  const firstMissingStep = readinessSteps.find((s) => !s.done);
+
+  const continueNextAction = (() => {
     if (status === 'Correction Required') {
       return {
-        tone: 'warning' as const,
-        eyebrow: tr('Next Required Action', 'अगला ज़रूरी कदम'),
-        title: tr('Resolve Verification Corrections & Resubmit', 'सत्यापन सुधार पूरा कर पुनः सबमिट करें'),
-        desc: profile.correction_reason || 'Admin requested updates to your profile or documents.',
         href: '/nurse/documents',
-        cta: tr('Fix & Resubmit', 'सुधारें और सबमिट करें'),
+        label: tr('Resolve Requested Corrections', 'सुधार पूरा करें'),
+        helper: profile.correction_reason || tr('Admin requested updates to your profile or documents.', 'एडमिन ने आपके दस्तावेज़ या प्रोफ़ाइल में सुधार मांगा है।'),
       };
     }
-    if (activeAssignment) {
+    if (firstMissingStep) {
       return {
-        tone: 'success' as const,
-        eyebrow: tr('Active Duty In Progress', 'सक्रिय ड्यूटी चालू है'),
-        title: `${activeAssignment.assignment_ref} — ${activeAssignment.duty_title || activeAssignment.care_category}`,
-        desc:
-          pendingCareTasksCount > 0
-            ? `${pendingCareTasksCount} daily care task(s) pending today. Open Care Workspace to log tasks, vitals, and shift notes.`
-            : 'Open your Care Workspace to record shift vitals, daily tasks, and handover notes.',
-        href: `/nurse/assignments/${activeAssignment.id}`,
-        cta: tr('Open Care Workspace', 'केयर वर्कस्पेस खोलें'),
-      };
-    }
-    if (pendingDutyOffersCount > 0) {
-      return {
-        tone: 'info' as const,
-        eyebrow: tr('Formal Duty Offer Waiting', 'ड्यूटी ऑफर प्रतीक्षारत'),
-        title: tr(
-          `You have ${pendingDutyOffersCount} formal Duty Offer(s) to review`,
-          `आपके पास समीक्षा के लिए ${pendingDutyOffersCount} ड्यूटी ऑफर हैं`
+        href: firstMissingStep.href,
+        label: `${tr('Continue Next Step', 'अगला चरण जारी रखें')}: ${firstMissingStep.title}`,
+        helper: tr(
+          `Step ${firstMissingStep.num} of 4 — complete this to unlock verification review.`,
+          `चरण ${firstMissingStep.num} / 4 — सत्यापन समीक्षा अनलॉक करने के लिए इसे पूरा करें।`
         ),
-        desc: 'Inspect masked shift conditions and respond before the offer expiry deadline.',
-        href: '/nurse/duties?tab=applications',
-        cta: tr('Review Duty Offer', 'ऑफर देखें'),
       };
     }
     if (status === 'Draft' || status === 'Incomplete') {
-      if (!(completion.personalDone ?? completion.step1Done) || !(completion.professionalDone ?? completion.step2Done)) {
-        return {
-          tone: 'info' as const,
-          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
-          title: tr('Complete Your Nurse Profile & Skills', 'अपनी नर्स प्रोफ़ाइल और कौशल पूरा करें'),
-          desc: `Your profile is ${completion.percent}% complete. Fill personal details, credentials, and structured skills to unlock Admin review.`,
-          href: '/nurse/profile',
-          cta: tr('Continue Profile', 'प्रोफ़ाइल पूरा करें'),
-        };
-      }
-      if (!(completion.documentsDone ?? completion.docsDone)) {
-        return {
-          tone: 'info' as const,
-          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
-          title: tr('Upload Mandatory Identity & Address Proofs', 'अनिवार्य पहचान और पता दस्तावेज़ अपलोड करें'),
-          desc: `${completion.uploadedRequiredCount}/${completion.totalRequiredDocs} required documents uploaded.`,
-          href: '/nurse/documents',
-          cta: tr('Upload Documents', 'दस्तावेज़ अपलोड करें'),
-        };
-      }
-      if (!completion.policeDone) {
-        return {
-          tone: 'info' as const,
-          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
-          title: tr('Submit Police Verification Consent', 'पुलिस सत्यापन सहमति सबमिट करें'),
-          desc: 'Complete your police background verification consent to stay ready for family placements.',
-          href: '/nurse/police-verification',
-          cta: tr('Open Police Check', 'पुलिस सत्यापन खोलें'),
-        };
-      }
-      if (!completion.screeningDone) {
-        return {
-          tone: 'info' as const,
-          eyebrow: tr('Next Onboarding Step', 'अगला ऑनबोर्डिंग चरण'),
-          title: tr('Complete 10-Question Safety Check', '10-प्रश्नों की सुरक्षा जांच पूरी करें'),
-          desc: 'Finish the short clinical safety and ethics assessment before final submission.',
-          href: '/nurse/screening',
-          cta: tr('Start Safety Check', 'सुरक्षा जांच शुरू करें'),
-        };
-      }
       return {
-        tone: 'success' as const,
-        eyebrow: tr('Ready to Submit', 'सबमिट करने के लिए तैयार'),
-        title: tr('Submit Your Profile for Admin Verification', 'एडमिन सत्यापन के लिए प्रोफ़ाइल सबमिट करें'),
-        desc: 'All onboarding steps are complete. Submit now so Maruti Dreamkits Admin can review and approve your profile.',
         href: '/nurse/review-submit',
-        cta: tr('Review & Submit', 'समीक्षा और सबमिट'),
+        label: tr('Submit Profile for Verification', 'सत्यापन के लिए प्रोफ़ाइल सबमिट करें'),
+        helper: tr('All 4 readiness steps are complete. Submit now for Maruti Dreamkits Admin review.', 'सभी 4 चरण पूरे हो गए हैं। अब एडमिन समीक्षा के लिए सबमिट करें।'),
       };
     }
-    if (status === 'Approved' && careOpportunitiesCount > 0) {
+    if (status === 'Approved') {
       return {
-        tone: 'info' as const,
-        eyebrow: tr('Recommended Next Step', 'सुझाया गया अगला कदम'),
-        title: tr(
-          `${careOpportunitiesCount} Eligible Home-Care Opportunity Matches Ready`,
-          `${careOpportunitiesCount} उपयुक्त होम-केयर अवसर उपलब्ध हैं`
-        ),
-        desc: 'Browse masked care opportunities matched to your approved skills and service radius.',
-        href: '/nurse/duties?tab=opportunities',
-        cta: tr('Browse Opportunities', 'अवसर देखें'),
+        href: activeAssignment ? `/nurse/assignments/${activeAssignment.id}` : '/nurse/duties?tab=opportunities',
+        label: activeAssignment
+          ? tr('Open Active Duty Workspace', 'सक्रिय ड्यूटी वर्कस्पेस खोलें')
+          : tr('Browse Shift Opportunities', 'शिफ्ट अवसर देखें'),
+        helper: activeAssignment
+          ? `${activeAssignment.assignment_ref} · ${pendingCareTasksCount} ${tr('task(s) pending today', 'कार्य आज लंबित')}`
+          : tr('Your profile is verified and ready to apply for matched homecare shifts.', 'आपकी प्रोफ़ाइल स्वीकृत है और शिफ्ट के लिए आवेदन करने के लिए तैयार है।'),
       };
     }
-    return null;
+    return {
+      href: '/nurse/review-submit',
+      label: tr('View Submission Status', 'सबमिशन स्थिति देखें'),
+      helper: tr('Your application is currently with our verification team.', 'आपका आवेदन हमारी सत्यापन टीम के पास समीक्षा में है।'),
+    };
   })();
 
   const expiringDocs = (documents || []).filter((d: any) => {
@@ -267,8 +253,8 @@ export function NurseDashboardPage() {
       href: completion.policeDone ? '/nurse/screening' : '/nurse/police-verification',
       icon: ShieldCheck,
       hint: screening?.completed_at
-        ? `${tr('Safety Check', 'सुरक्षा जांच')}: ${screening.knowledge_score}% • Police: ${police?.status || 'Not Started'}`
-        : `Police: ${police?.status || 'Not Started'} • ${tr('Complete 10-question check', '10-प्रश्नों की जांच पूरी करें')}`,
+        ? `${tr('Safety Check', 'सुरक्षा जांच')}: ${screening.knowledge_score}% · Police: ${police?.status || 'Not Started'}`
+        : `Police: ${police?.status || 'Not Started'} · ${tr('Complete 10-question check', '10-प्रश्नों की जांच पूरी करें')}`,
     },
     {
       label: `${tr('6. Profile Submission Status', '6. प्रोफ़ाइल सबमिशन स्थिति')} (${status})`,
@@ -293,7 +279,7 @@ export function NurseDashboardPage() {
               <button
                 type="button"
                 onClick={() => setActiveModal('readiness')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D4E2D7] bg-white px-2.5 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7]"
+                className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D4E2D7] bg-white px-3 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7] cursor-pointer whitespace-nowrap"
               >
                 <Info className="h-3.5 w-3.5" />
                 {tr('5 Statuses', '5 स्थितियां')}
@@ -303,26 +289,132 @@ export function NurseDashboardPage() {
           }
         />
 
-        {/* Prominent Next Most Important Action Card */}
-        {nextAction && (
-          <SurfaceCard className="border-[#214C38]/25 bg-gradient-to-r from-[#E4F1E7] to-[#F8F7F1] p-4 sm:p-5">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#214C38]">
-                  {nextAction.eyebrow}
-                </p>
-                <h2 className="text-base font-bold text-[#29332D]">{nextAction.title}</h2>
-                <p className="text-xs leading-relaxed text-[#4A5A52]">{nextAction.desc}</p>
-              </div>
-              <Link
-                href={nextAction.href}
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#214C38] px-5 text-xs font-semibold text-white hover:bg-[#193B2B]"
-              >
-                {nextAction.cta} <ArrowRight className="h-4 w-4" />
-              </Link>
+        {/* Prominent 4-Step Verification Readiness Card (Primary Focal Anchor) */}
+        <SurfaceCard className="border-[#C5DEC9] bg-white p-5 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#214C38]">
+                {tr('Verification Readiness', 'सत्यापन तैयारी')}
+              </p>
+              <h2 className="font-display text-lg font-bold text-[#29332D] sm:text-xl">
+                {completedReadinessCount === 4
+                  ? tr('All 4 Readiness Steps Complete', 'सभी 4 सत्यापन चरण पूरे हो गए')
+                  : tr(
+                      `${completedReadinessCount} of 4 Steps Complete`,
+                      `4 में से ${completedReadinessCount} चरण पूरे हुए`
+                    )}
+              </h2>
+              <p className="text-xs leading-relaxed text-[#4A5A52]">{continueNextAction.helper}</p>
             </div>
-          </SurfaceCard>
-        )}
+            <div className="flex items-baseline gap-2 sm:flex-col sm:items-end">
+              <span className="font-mono text-2xl font-extrabold text-[#214C38] tabular-nums">
+                {readinessPercent}%
+              </span>
+              <span className="text-xs text-[#5A6C62] tabular-nums">
+                {completedReadinessCount}/4 {tr('done', 'पूर्ण')}
+              </span>
+            </div>
+          </div>
+
+          {/* Clean Progress Bar */}
+          <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-[#E4F1E7]">
+            <div
+              className="h-full rounded-full bg-[#214C38] transition-all duration-300"
+              style={{ width: `${Math.max(readinessPercent, 4)}%` }}
+            />
+          </div>
+
+          {/* 4 Step Tiles */}
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {readinessSteps.map((step) => {
+              const Icon = step.icon;
+              const isNext = firstMissingStep?.num === step.num;
+              return (
+                <Link
+                  key={step.num}
+                  href={step.href}
+                  className={`flex min-h-[76px] items-start gap-3 rounded-xl border p-3.5 transition-colors ${
+                    step.done
+                      ? 'border-[#C5DEC9] bg-[#E4F1E7]/55 hover:bg-[#E4F1E7]'
+                      : isNext
+                        ? 'border-[#214C38] bg-[#F8F7F1] hover:bg-[#E4F1E7]/40'
+                        : 'border-[#DCE8DF] bg-[#F8F7F1]/70 hover:bg-[#F8F7F1]'
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      step.done
+                        ? 'bg-[#214C38] text-white'
+                        : isNext
+                          ? 'bg-[#E4F1E7] text-[#214C38]'
+                          : 'bg-white text-[#5A6C62] border border-[#DCE8DF]'
+                    }`}
+                  >
+                    {step.done ? <CheckCircle2 className="h-4.5 w-4.5" /> : <Icon className="h-4 w-4" />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[11px] font-bold text-[#214C38] tabular-nums">
+                        {tr(`Step ${step.num}`, `चरण ${step.num}`)}
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          step.done ? 'text-[#214C38]' : isNext ? 'text-amber-800' : 'text-[#5A6C62]'
+                        }`}
+                      >
+                        {step.done
+                          ? tr('Done', 'पूर्ण')
+                          : isNext
+                            ? tr('Next', 'अगला')
+                            : tr('Pending', 'बाकी')}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs font-bold leading-snug text-[#29332D]">{step.title}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#4A5A52]">{step.detail}</p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Single Primary CTA Bar */}
+          <div className="mt-4 flex flex-col gap-2.5 border-t border-[#EDF2EE] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#4A5A52]">
+              {pendingDutyOffersCount > 0 && (
+                <Link
+                  href="/nurse/duties?tab=applications"
+                  className="font-bold text-[#214C38] underline underline-offset-4"
+                >
+                  {pendingDutyOffersCount} {tr('formal duty offer waiting', 'ड्यूटी ऑफर प्रतीक्षारत')}
+                </Link>
+              )}
+              {activeAssignment && status !== 'Approved' && (
+                <Link
+                  href={`/nurse/assignments/${activeAssignment.id}`}
+                  className="font-bold text-[#214C38] underline underline-offset-4"
+                >
+                  {tr('Open Active Shift Workspace', 'सक्रिय शिफ्ट वर्कस्पेस खोलें')}
+                </Link>
+              )}
+              {!pendingDutyOffersCount && (
+                <span>
+                  {tr(
+                    'All KYC files stay private in Mumbai (ap-south-1) storage.',
+                    'सभी KYC दस्तावेज़ मुंबई (ap-south-1) में सुरक्षित रहते हैं।'
+                  )}
+                </span>
+              )}
+            </div>
+
+            <Link
+              href={continueNextAction.href}
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#214C38] px-5 text-sm font-bold text-white transition-colors hover:bg-[#193B2B] active:scale-[0.99] sm:w-auto sm:shrink-0"
+            >
+              <span className="truncate">{continueNextAction.label}</span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </Link>
+          </div>
+        </SurfaceCard>
 
         {/* Dynamic Status Banners */}
         {status === 'Correction Required' && (

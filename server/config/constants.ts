@@ -574,6 +574,72 @@ export const SCREENING_QUESTIONS: ScreeningQuestion[] = [
   },
 ];
 
+export interface OralCompetencyScenario {
+  id: 'oral_suctioning' | 'oral_catheter' | 'oral_ryles_tube';
+  title: string;
+  titleHi: string;
+  domain: string;
+  prompt: string;
+  promptHi: string;
+  checklist: {
+    infectionControl: string;
+    patientPositioning: string;
+    tubeOrCatheterVerification: string;
+    redFlagStopSigns: string;
+  };
+}
+
+export const ORAL_COMPETENCY_SCENARIOS: OralCompetencyScenario[] = [
+  {
+    id: 'oral_suctioning',
+    title: '1. Oropharyngeal / Tracheostomy Suctioning Procedure',
+    titleHi: '1. सक्शनिंग प्रक्रिया (Suctioning Procedure)',
+    domain: 'Airway & Suctioning Safety',
+    prompt:
+      'Explain step-by-step how you perform safe airway suctioning for a homecare patient with secretions. Cover hand hygiene & sterile technique, patient positioning, catheter depth/suction pressure & duration, and when you must immediately stop and escalate.',
+    promptHi:
+      'होमकेयर मरीज में सक्शनिंग (Suctioning) कैसे करें, चरण-दर-चरण बोलकर बताएं। इसमें संक्रमण नियंत्रण (हाथ धोना व स्टेराइल दस्ताने), मरीज की पोजीशन, कैथेटर की गहराई/सक्शन प्रेशर व समय, और किन खतरे के संकेतों पर तुरंत रुकना है — यह सब शामिल करें।',
+    checklist: {
+      infectionControl: 'Hand hygiene, PPE (sterile gloves, mask, eye protection), sterile single-use suction catheter, aseptic handling.',
+      patientPositioning: 'Semi-Fowler’s position (30–45° head elevation) or side-lying if unconscious, pre-oxygenate if prescribed.',
+      tubeOrCatheterVerification: 'Check suction machine pressure (adult 100–120 mmHg), insert catheter without applying suction, apply intermittent suction while withdrawing and rotating for max 10–15 seconds.',
+      redFlagStopSigns: 'Stop immediately for SpO2 drop / hypoxia, cyanosis, severe bradycardia/tachycardia, fresh bleeding/hemoptysis, bronchospasm, or severe distress; administer oxygen if ordered and escalate.',
+    },
+  },
+  {
+    id: 'oral_catheter',
+    title: '2. Urinary Catheter (Foley) Insertion & Home Care',
+    titleHi: '2. यूरिनरी कैथेटर (Foley Catheter) लगाना और देखभाल',
+    domain: 'Urinary Catheter Safety',
+    prompt:
+      'Describe step-by-step how you insert or care for an indwelling Foley urinary catheter at home under doctor’s orders. Cover sterile field & aseptic prep, patient positioning & privacy, balloon inflation & urine backflow verification, drainage bag placement, and red-flag stop signs.',
+    promptHi:
+      'डॉक्टर के आदेश पर घर में यूरिनरी (फोली) कैथेटर लगाने या उसकी देखभाल की चरण-दर-चरण प्रक्रिया बोलकर बताएं। स्टेराइल तकनीक, मरीज की पोजीशन, पेशाब आने की पुष्टि के बाद बैलून फुलाना, यूरिन बैग की सही ऊंचाई, और खतरे के संकेत शामिल करें।',
+    checklist: {
+      infectionControl: 'Strict hand hygiene, sterile catheterization tray & sterile gloves, aseptic meatal cleaning, closed drainage system, never disconnect unnecessarily.',
+      patientPositioning: 'Supine with knees flexed/abducted (dorsal recumbent for female, supine for male), privacy drape, proper lighting.',
+      tubeOrCatheterVerification: 'Lubricate catheter with sterile water-based/lignocaine jelly, confirm clear urine return before inflating balloon with sterile water (never air/saline), gentle tug check, secure tubing to thigh, keep drainage bag below bladder level off the floor.',
+      redFlagStopSigns: 'Stop immediately on resistance/pain during insertion or balloon inflation, hematuria/bleeding, no urine output/anuria, fever/chills, foul-smelling cloudy urine, or catheter dislodgement; notify physician.',
+    },
+  },
+  {
+    id: 'oral_ryles_tube',
+    title: '3. Ryles / Nasogastric (NG) Tube Feeding',
+    titleHi: '3. राइल्स / एनजी ट्यूब (Ryles / NG Tube) फीडिंग',
+    domain: 'Enteral Feeding & Aspiration Safety',
+    prompt:
+      'Walk through step-by-step how you prepare and give a Ryles (NG) tube feed to a bedridden patient at home. Cover hand hygiene & clean equipment, patient head elevation during and after feeding, tube placement & gastric residual verification, water flushing, and red-flag stop signs.',
+    promptHi:
+      'बिस्तर पर लेटे मरीज को राइल्स (NG) ट्यूब से फीड देने की पूरी प्रक्रिया चरण-दर-चरण बोलकर बताएं। स्वच्छता, फीडिंग के दौरान और बाद में सिर की ऊंचाई (पोजीशन), ट्यूब की सही जगह व गैस्ट्रिक रेसिडुअल की जांच, पानी से फ्लश करना, और खतरे के संकेत बताएं।',
+    checklist: {
+      infectionControl: 'Hand hygiene, clean gloves, clean feeding syringe and freshly prepared room-temperature/lukewarm prescribed feed, label/clean equipment after use.',
+      patientPositioning: 'Elevate head of bed to 30–45° (Semi-Fowler’s) before feeding and keep upright for at least 30–60 minutes post-feed to prevent aspiration.',
+      tubeOrCatheterVerification: 'Check external centimeter marking at nostril, verify secure tape, aspirate gastric contents (check pH/appearance and residual volume per protocol), flush with 20–30 ml clean water before and after gravity feed.',
+      redFlagStopSigns: 'Stop feed immediately for coughing, choking, sudden shortness of breath, SpO2 drop, vomiting, severe abdominal distension, displaced tube marking, or blood/coffee-ground aspirate; keep head elevated and escalate urgently.',
+    },
+  },
+];
+
 export const ASSESSMENT_CENTRES = [
   'Pune — Shivajinagar Clinical Assessment Hub',
   'Mumbai — Andheri West Verification Centre',

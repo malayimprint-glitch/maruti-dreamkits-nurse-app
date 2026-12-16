@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link, useSearch } from 'wouter';
 import {
+  ArrowRight,
   Award,
   BriefcaseMedical,
   Calendar,
@@ -8,12 +9,14 @@ import {
   Clock,
   CreditCard,
   FileCheck2,
+  IndianRupee,
   Loader2,
   Lock,
   MapPin,
   MessageSquare,
   Receipt,
   ShieldCheck,
+  Stethoscope,
   Upload,
 } from 'lucide-react';
 import { PORTAL_LOGO_SRC, WorkspaceShell } from '@/components/layout/PortalShell';
@@ -21,6 +24,7 @@ import { ConfirmModal, InlineNotice, ModalSheet, SectionHeader, StatusBadge, Sur
 import { GstPriceBreakdownStrip, Rule46TaxInvoiceCard } from '@/components/GstInvoiceCard';
 import { apiRequest } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { useLanguage } from '@/context/language-context';
 
 export function NurseVerifiedBadgePage() {
   const { meta, user } = useAuth();
@@ -569,6 +573,7 @@ export function NurseVerifiedBadgePage() {
 
 export function NurseDutiesPage() {
   const { meta, user } = useAuth();
+  const { tr } = useLanguage();
   const searchString = useSearch();
   const resolveTabFromQuery = (qs: string): 'opportunities' | 'applications' | 'confirmed' => {
     const q = new URLSearchParams(qs).get('tab');
@@ -754,46 +759,76 @@ export function NurseDutiesPage() {
     ['Duty Offer Received', 'Offer Received'].includes(a.status)
   ).length;
 
+  const quotaUnlimited = entitlement && entitlement.monthlyLimit < 0;
+  const quotaPct =
+    entitlement && entitlement.monthlyLimit > 0
+      ? Math.min(100, Math.round((entitlement.remainingThisMonth / entitlement.monthlyLimit) * 100))
+      : 100;
+
   return (
     <WorkspaceShell>
-      <div className="space-y-6">
+      <div className="space-y-5">
         <SectionHeader
-          title="Care Marketplace & My Applications"
-          subtitle="Discover suitable masked home-care opportunities, apply through Maruti Dreamkits Admin, and track offers and confirmed duties."
+          title={tr('Shift Opportunities & Applications', 'शिफ्ट अवसर और मेरे आवेदन')}
+          subtitle={tr(
+            'Browse verified home-care shifts near your locality. Family contact stays masked until Admin confirms assignment.',
+            'अपने क्षेत्र के पास सत्यापित होम-केयर शिफ्ट देखें। एडमिन पुष्टि तक परिवार का संपर्क गोपनीय रहता है।'
+          )}
         />
 
-        {/* Monthly Entitlement & Marketplace Governance Banner */}
+        {/* Monthly Quota Counter & Nurse Pro Rule 46 GST Banner */}
         {entitlement && (
-          <SurfaceCard className="border-[#C5DEC9] bg-[#E4F1E7]/55 p-4">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="space-y-1">
+          <SurfaceCard className="border-[#C5DEC9] bg-[#E4F1E7]/55 p-4 sm:p-5">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center rounded-md border border-[#214C38]/25 bg-white px-2.5 py-0.5 text-xs font-bold text-[#214C38]">
                     {entitlement.planName}
                   </span>
-                  <span className="font-mono text-xs font-bold text-[#29332D] tabular-nums">
-                    {entitlement.monthlyLimit < 0
-                      ? `${entitlement.usedThisMonth} submitted this month (Unlimited)`
-                      : `${entitlement.remainingThisMonth} of ${entitlement.monthlyLimit} monthly application${entitlement.monthlyLimit === 1 ? '' : 's'} remaining`}
+                  <span className="text-xs text-[#4A5A52]">
+                    {tr('Monthly Application Quota', 'मासिक आवेदन कोटा')} ·{' '}
+                    {tr(`Resets ${entitlement.resetsOnLabel}`, `${entitlement.resetsOnLabel} को रीसेट`)}
                   </span>
-                  <span className="text-xs text-[#4A5A52]">• Resets {entitlement.resetsOnLabel}</span>
                 </div>
-                <p className="text-xs text-[#4A5A52]">
-                  Browsing opportunities is free and unlimited. Every submitted application (including withdrawn or unselected ones) counts toward your monthly allowance in IST. An application is not a confirmed job, and plans never bypass verification or clinical eligibility.
-                </p>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <span className="font-mono text-lg font-extrabold text-[#214C38] tabular-nums">
+                    {quotaUnlimited
+                      ? tr(`${entitlement.usedThisMonth} applied`, `${entitlement.usedThisMonth} आवेदन किए`)
+                      : tr(
+                          `${entitlement.remainingThisMonth} / ${entitlement.monthlyLimit} remaining`,
+                          `${entitlement.remainingThisMonth} / ${entitlement.monthlyLimit} शेष`
+                        )}
+                  </span>
+                  <span className="text-xs font-medium text-[#4A5A52]">
+                    {quotaUnlimited
+                      ? tr('Unlimited monthly shift applications', 'असीमित मासिक शिफ्ट आवेदन')
+                      : tr('applications left this month (IST)', 'इस माह के शेष आवेदन (IST)')}
+                  </span>
+                </div>
+                {!quotaUnlimited && (
+                  <div className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/80">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        entitlement.remainingThisMonth === 0 ? 'bg-amber-600' : 'bg-[#214C38]'
+                      }`}
+                      style={{ width: `${quotaPct}%` }}
+                    />
+                  </div>
+                )}
               </div>
+
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setProInvoiceOpen(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#214C38]/30 bg-white px-3 text-xs font-semibold text-[#214C38] hover:bg-[#E4F1E7] cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#214C38]/30 bg-white px-3.5 text-xs font-bold text-[#214C38] transition-colors hover:bg-[#E4F1E7] cursor-pointer"
                 >
-                  <Receipt className="h-3.5 w-3.5" />
-                  Nurse Pro ₹299/mo (Incl. 18% GST)
+                  <Receipt className="h-4 w-4 shrink-0" />
+                  {tr('Nurse Pro ₹299/mo (Incl. 18% GST)', 'नर्स प्रो ₹299/माह (18% GST सहित)')}
                 </button>
                 {!entitlement.canApply && (
-                  <span className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
-                    Monthly Limit Reached
+                  <span className="inline-flex min-h-[44px] items-center rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900">
+                    {tr('Monthly Limit Reached', 'मासिक सीमा पूर्ण')}
                   </span>
                 )}
               </div>
@@ -832,20 +867,28 @@ export function NurseDutiesPage() {
         {notice && <InlineNotice tone={notice.tone}>{notice.text}</InlineNotice>}
 
         {/* Primary Workspace Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[#DCE8DF] pb-3">
+        <div className="flex gap-2 overflow-x-auto border-b border-[#DCE8DF] pb-3">
           {[
-            { id: 'opportunities', label: `Care Opportunities (${opportunities.length})` },
+            {
+              id: 'opportunities',
+              label: tr(`Shift Opportunities (${opportunities.length})`, `शिफ्ट अवसर (${opportunities.length})`),
+            },
             {
               id: 'applications',
-              label: `My Applications & Offers (${applications.length})${offerPendingCount > 0 ? ` • ${offerPendingCount} Offer` : ''}`,
+              label: `${tr('My Applications', 'मेरे आवेदन')} (${applications.length})${
+                offerPendingCount > 0 ? ` · ${offerPendingCount} ${tr('Offer', 'ऑफ़र')}` : ''
+              }`,
             },
-            { id: 'confirmed', label: `Confirmed Duties (${confirmedDuties.length})` },
+            {
+              id: 'confirmed',
+              label: tr(`Confirmed Duties (${confirmedDuties.length})`, `पुष्ट ड्यूटी (${confirmedDuties.length})`),
+            },
           ].map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setMainTab(t.id as any)}
-              className={`h-9 rounded-lg border px-4 text-xs font-semibold transition-colors ${
+              className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border px-4 text-xs font-bold transition-colors cursor-pointer ${
                 mainTab === t.id
                   ? 'border-[#214C38] bg-[#214C38] text-white'
                   : 'border-[#DCE8DF] bg-white text-[#4A5A52] hover:bg-[#F8F7F1]'
@@ -860,28 +903,37 @@ export function NurseDutiesPage() {
         {mainTab === 'opportunities' && (
           <div className="space-y-4">
             {!eligibleForMarketplace ? (
-              <InlineNotice tone="warning" title="Profile Approval Required for Care Marketplace">
+              <InlineNotice
+                tone="warning"
+                title={tr('Profile Approval Required to Apply', 'आवेदन के लिए प्रोफ़ाइल अनुमोदन आवश्यक')}
+              >
                 {eligibilityMessage ||
-                  'Only nurses with an Approved profile can browse and apply for suitable care opportunities.'}
+                  tr(
+                    'Only nurses with an Approved profile can browse and apply for verified home-care shifts.',
+                    'केवल स्वीकृत प्रोफ़ाइल वाली नर्सें ही सत्यापित होम-केयर शिफ्ट देख और आवेदन कर सकती हैं।'
+                  )}
               </InlineNotice>
             ) : (
               <>
-                {/* Search & Engagement Mode Filter */}
-                <SurfaceCard className="p-4">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {/* Search & Shift Type Filter */}
+                <SurfaceCard className="p-3.5 sm:p-4">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <input
                       type="text"
                       value={searchText}
                       onChange={(e) => setSearchText(e.target.value)}
-                      placeholder="Search by code, locality, city, care category..."
-                      className="h-10 rounded-lg border border-slate-300 px-3 text-sm sm:col-span-2"
+                      placeholder={tr(
+                        'Search locality, city, care category, or shift code...',
+                        'क्षेत्र, शहर, देखभाल श्रेणी या कोड से खोजें...'
+                      )}
+                      className="h-11 rounded-xl border border-[#DCE8DF] bg-[#F8F7F1]/50 px-3.5 text-sm text-[#29332D] focus:border-[#214C38] focus:bg-white focus:outline-none sm:col-span-2"
                     />
                     <select
                       value={careModeFilter}
                       onChange={(e) => setCareModeFilter(e.target.value)}
-                      className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                      className="h-11 rounded-xl border border-[#DCE8DF] bg-white px-3.5 text-sm font-medium text-[#29332D] focus:border-[#214C38] focus:outline-none"
                     >
-                      <option value="">All Duty Types & Modes</option>
+                      <option value="">{tr('All Shift Types', 'सभी शिफ्ट प्रकार')}</option>
                       {(meta?.careModes || [
                         'Visiting Nurse',
                         'Day Duty',
@@ -901,105 +953,165 @@ export function NurseDutiesPage() {
                 </SurfaceCard>
 
                 {loading ? (
-                  <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-500">
-                    <Loader2 className="h-5 w-5 animate-spin text-[#145DA0]" /> Loading eligible care opportunities...
+                  <div className="flex h-48 items-center justify-center gap-2 text-sm text-[#5A6C62]">
+                    <Loader2 className="h-5 w-5 animate-spin text-[#214C38]" />{' '}
+                    {tr('Loading verified shift opportunities...', 'सत्यापित शिफ्ट अवसर लोड हो रहे हैं...')}
                   </div>
                 ) : opportunities.length === 0 ? (
                   <SurfaceCard className="p-10 text-center">
-                    <BriefcaseMedical className="mx-auto h-8 w-8 text-slate-300" />
-                    <p className="mt-3 text-sm font-bold text-[#172B4D]">No eligible opportunities match right now</p>
-                    <p className="mt-1 text-xs text-[#4A5D75]">
-                      Only opportunities matching your approved profile, verified skills, and service area are displayed here. Check back soon or enable notifications.
+                    <BriefcaseMedical className="mx-auto h-8 w-8 text-[#8EAA91]" />
+                    <p className="mt-3 text-sm font-bold text-[#29332D]">
+                      {tr('No matching shifts open right now', 'अभी कोई मेल खाती शिफ्ट उपलब्ध नहीं है')}
+                    </p>
+                    <p className="mt-1 text-xs text-[#5A6C62]">
+                      {tr(
+                        'Only shifts matching your approved profile, clinical skills, and locality appear here.',
+                        'यहाँ केवल आपकी स्वीकृत प्रोफ़ाइल, कौशल और क्षेत्र के अनुकूल शिफ्ट दिखाई देती हैं।'
+                      )}
                     </p>
                   </SurfaceCard>
                 ) : (
-                  <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4">
                     {opportunities.map((opp) => (
-                      <SurfaceCard key={opp.id} className="p-5">
-                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                          <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-bold text-[#1BA39C]">{opp.duty_code}</span>
-                              <StatusBadge status={opp.status} />
-                              {opp.risk_classification && <StatusBadge status={opp.risk_classification} />}
-                              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-[#172B4D]">
-                                {opp.care_mode}
+                      <SurfaceCard
+                        key={opp.id}
+                        className="overflow-hidden border-[#DCE8DF] p-4 sm:p-5 transition-colors hover:border-[#8EAA91]"
+                      >
+                        {/* Top Header: Title + Code + Status */}
+                        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-mono font-bold text-[#214C38]">{opp.duty_code}</span>
+                              <span className="text-[#8EAA91]">·</span>
+                              <span className="font-medium text-[#5A6C62]">
+                                {tr('Starts', 'प्रारंभ')} {opp.start_date} ({opp.duration_days} {tr('days', 'दिन')})
                               </span>
                               {opp.require_verified_badge && (
-                                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                  <ShieldCheck className="h-3 w-3" /> Verified Badge
+                                <span className="inline-flex items-center gap-1 rounded-md bg-[#E4F1E7] px-2 py-0.5 text-[11px] font-semibold text-[#214C38]">
+                                  <ShieldCheck className="h-3 w-3" /> {tr('Verified Badge', 'वेरिफाइड बैज')}
                                 </span>
                               )}
-                              {opp.application_status && <StatusBadge status={opp.application_status} />}
                             </div>
-                            <h3 className="text-base font-bold text-[#172B4D]">{opp.title}</h3>
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4A5D75]">
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3.5 w-3.5 text-[#145DA0]" />
-                                {opp.locality}, {opp.city}
-                                {opp.approx_distance_km != null ? ` (~${opp.approx_distance_km} km away)` : ''}
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-3.5 w-3.5 text-slate-400" />
-                                {opp.shift_type} • {opp.duty_frequency}
-                              </span>
-                              <span>
-                                Starts {opp.start_date} ({opp.duration_days} days)
-                              </span>
-                            </div>
+                            <h3 className="text-base font-bold text-[#29332D] sm:text-lg">{opp.title}</h3>
                           </div>
-
-                          <div className="text-left sm:text-right">
-                            <p className="font-mono text-base font-bold text-[#172B4D] tabular-nums">
-                              {opp.compensation_display}
-                            </p>
-                            <p className="text-xs text-slate-500">{opp.care_type}</p>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            {opp.risk_classification && <StatusBadge status={opp.risk_classification} />}
+                            {opp.application_status ? (
+                              <StatusBadge status={opp.application_status} />
+                            ) : (
+                              <StatusBadge status={opp.status} />
+                            )}
                           </div>
                         </div>
 
-                        {opp.required_skills?.length > 0 && (
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            {opp.required_skills.map((sk: string) => (
-                              <span
-                                key={sk}
-                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-[#172B4D]"
-                              >
-                                {skillLabelMap.get(sk) || sk}
-                              </span>
-                            ))}
+                        {/* 4-Fact Scannable Shift Grid: Shift Type, Locality & Distance, Patient Care Category, Net Shift Pay */}
+                        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+                            <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#5A6C62]">
+                              <Clock className="h-3.5 w-3.5 text-[#214C38]" />
+                              {tr('Shift Type', 'शिफ्ट प्रकार')}
+                            </p>
+                            <p className="mt-1 text-sm font-bold text-[#29332D]">{opp.care_mode || '12-Hour Duty'}</p>
+                            <p className="mt-0.5 text-xs text-[#5A6C62]">
+                              {opp.shift_type}
+                              {opp.duty_frequency ? ` · ${opp.duty_frequency}` : ''}
+                            </p>
                           </div>
-                        )}
+
+                          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+                            <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#5A6C62]">
+                              <MapPin className="h-3.5 w-3.5 text-[#214C38]" />
+                              {tr('Locality & Distance', 'क्षेत्र व दूरी')}
+                            </p>
+                            <p className="mt-1 text-sm font-bold text-[#29332D] truncate">
+                              {opp.locality}, {opp.city}
+                            </p>
+                            <p className="mt-0.5 font-mono text-xs font-semibold text-[#214C38] tabular-nums">
+                              {opp.approx_distance_km != null
+                                ? tr(`~${opp.approx_distance_km} km away`, `~${opp.approx_distance_km} किमी दूर`)
+                                : tr('Service area match', 'सेवा क्षेत्र के भीतर')}
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-[#DCE8DF] bg-[#F8F7F1] p-3">
+                            <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#5A6C62]">
+                              <Stethoscope className="h-3.5 w-3.5 text-[#214C38]" />
+                              {tr('Patient Care Category', 'मरीज़ देखभाल श्रेणी')}
+                            </p>
+                            <p className="mt-1 text-sm font-bold text-[#29332D]">{opp.care_type || 'General Home Care'}</p>
+                            <p className="mt-0.5 text-xs text-[#5A6C62]">
+                              {opp.required_skills?.length
+                                ? opp.required_skills
+                                    .slice(0, 2)
+                                    .map((sk: string) => skillLabelMap.get(sk) || sk)
+                                    .join(' · ')
+                                : tr('Standard nursing care', 'सामान्य नर्सिंग देखभाल')}
+                            </p>
+                          </div>
+
+                          <div className="rounded-xl border border-[#C5DEC9] bg-[#E4F1E7]/65 p-3">
+                            <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#214C38]">
+                              <IndianRupee className="h-3.5 w-3.5 text-[#214C38]" />
+                              {tr('Net Shift Pay', 'शुद्ध शिफ्ट वेतन')}
+                            </p>
+                            <p className="mt-1 font-mono text-base font-extrabold text-[#214C38] tabular-nums">
+                              {opp.compensation_display}
+                            </p>
+                            <p className="mt-0.5 text-xs text-[#3A5A48]">
+                              {tr('Direct verified payout', 'सत्यापित भुगतान')}
+                            </p>
+                          </div>
+                        </div>
 
                         {opp.care_notes && (
-                          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-[#4A5D75]">
-                            {opp.care_notes}
-                          </p>
+                          <p className="mt-3 text-xs leading-relaxed text-[#4A5A52]">{opp.care_notes}</p>
                         )}
 
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                          <span className="text-[11px] text-slate-500">
-                            Patient & family identity masked • Managed exclusively by Maruti Dreamkits Admin
-                          </span>
-                          {opp.already_applied ? (
-                            <button
-                              type="button"
-                              onClick={() => setMainTab('applications')}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-[#172B4D] hover:bg-slate-50"
-                            >
-                              Track Application ({opp.application_status})
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedOpp(opp);
-                                setApplyNote('');
-                              }}
-                              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#214C38] px-4 text-xs font-semibold text-white hover:bg-[#193B2B]"
-                            >
-                              <FileCheck2 className="h-3.5 w-3.5" /> Inspect & Express Interest
-                            </button>
-                          )}
+                        {/* Footer Privacy Assurance + Single Clear Apply Now CTA */}
+                        <div className="mt-4 flex flex-col justify-between gap-3 border-t border-[#E6EFE8] pt-3.5 sm:flex-row sm:items-center">
+                          <div className="flex items-center gap-2 text-xs text-[#5A6C62]">
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-[#214C38]" />
+                            <span>
+                              {tr(
+                                'Family name & phone stay masked until Admin confirms duty',
+                                'एडमिन पुष्टि तक परिवार का नाम व फ़ोन गोपनीय रहता है'
+                              )}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+                            {entitlement && !quotaUnlimited && !opp.already_applied && (
+                              <span className="font-mono text-xs font-semibold text-[#4A5A52] tabular-nums">
+                                {tr(
+                                  `${entitlement.remainingThisMonth} quota left`,
+                                  `${entitlement.remainingThisMonth} कोटा शेष`
+                                )}
+                              </span>
+                            )}
+                            {opp.already_applied ? (
+                              <button
+                                type="button"
+                                onClick={() => setMainTab('applications')}
+                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#214C38]/30 bg-white px-4 text-sm font-bold text-[#214C38] hover:bg-[#E4F1E7]/60 sm:w-auto cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                                {tr('Track Application', 'आवेदन ट्रैक करें')} ({opp.application_status})
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={entitlement ? !entitlement.canApply : false}
+                                onClick={() => {
+                                  setSelectedOpp(opp);
+                                  setApplyNote('');
+                                }}
+                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#214C38] px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#193B2B] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto cursor-pointer"
+                              >
+                                {tr('Apply Now', 'अभी आवेदन करें')}
+                                <ArrowRight className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </SurfaceCard>
                     ))}

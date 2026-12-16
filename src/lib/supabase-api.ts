@@ -769,7 +769,13 @@ export async function dispatchSupabaseApi(
       },
     });
 
+    const nurseRow = await getOrCreateNurseRow(uid);
+    const prevMeta = (nurseRow?.metadata && typeof nurseRow.metadata === 'object' ? nurseRow.metadata : {}) as Record<string, any>;
+    const prevScreening =
+      prevMeta.screening && typeof prevMeta.screening === 'object' ? (prevMeta.screening as Record<string, any>) : {};
+
     const screeningRecord = {
+      ...prevScreening,
       answers: body.answers || body,
       knowledge_score: aiRes.evaluation?.knowledgeScore ?? aiRes.mcqScore ?? 0,
       safety_rating: aiRes.evaluation?.safetyRating || 'Needs Review',
@@ -781,8 +787,6 @@ export async function dispatchSupabaseApi(
       completed_at: new Date().toISOString(),
     };
 
-    const nurseRow = await getOrCreateNurseRow(uid);
-    const prevMeta = (nurseRow?.metadata && typeof nurseRow.metadata === 'object' ? nurseRow.metadata : {}) as Record<string, any>;
     const matchCol = nurseRow?.user_id === uid ? 'user_id' : 'id';
 
     await resilientUpdate('nurses', matchCol, uid, {
@@ -792,6 +796,92 @@ export async function dispatchSupabaseApi(
     });
     await logAudit(uid, 'clinical_screening_submitted', 'nurses', uid, { score: screeningRecord.knowledge_score });
     return { ok: true, screening: screeningRecord };
+  }
+
+  if (pathname === '/api/screening/oral' && method === 'POST') {
+    const overview = await fetchNurseOverview(uid, authEmail, authName);
+    const rawResponses =
+      body?.responses && typeof body.responses === 'object' ? (body.responses as Record<string, unknown>) : {};
+    const transcripts = {
+      oral_suctioning: String(rawResponses.oral_suctioning ?? '').trim().slice(0, 4000),
+      oral_catheter: String(rawResponses.oral_catheter ?? '').trim().slice(0, 4000),
+      oral_ryles_tube: String(rawResponses.oral_ryles_tube ?? '').trim().slice(0, 4000),
+    };
+    const language: 'en' | 'hi' = body?.language === 'hi' ? 'hi' : 'en';
+    const savedAt = new Date().toISOString();
+
+    const nurseRow = await getOrCreateNurseRow(uid);
+    const prevMeta = (nurseRow?.metadata && typeof nurseRow.metadata === 'object' ? nurseRow.metadata : {}) as Record<string, any>;
+    const prevScreening =
+      prevMeta.screening && typeof prevMeta.screening === 'object' ? (prevMeta.screening as Record<string, any>) : {};
+    const prevOral =
+      prevScreening.oral_competency && typeof prevScreening.oral_competency === 'object'
+        ? (prevScreening.oral_competency as Record<string, any>)
+        : {};
+    const matchCol = nurseRow?.user_id === uid ? 'user_id' : 'id';
+
+    // Always persist the nurse's dictated transcripts first so work is never lost
+    const draftOralRecord = {
+      ...prevOral,
+      transcripts,
+      language,
+      saved_at: savedAt,
+      advisory_label: 'AI Advisory — Pending Human Clinical Reviewer Sign-Off',
+    };
+    const draftScreening = {
+      ...prevScreening,
+      reviewer_status: prevScreening.reviewer_status || 'Pending Human Review',
+      oral_competency: draftOralRecord,
+    };
+
+    await resilientUpdate('nurses', matchCol, uid, {
+      metadata: { ...prevMeta, screening: draftScreening },
+      updated_at: savedAt,
+    });
+
+    if (body?.saveOnly) {
+      await logAudit(uid, 'oral_competency_transcripts_saved', 'nurses', uid, {});
+      return { ok: true, savedOnly: true, oral_competency: draftOralRecord };
+    }
+
+    const aiRes = await serverHttpRequest('/api/ai/oral-competency', {
+      method: 'POST',
+      body: {
+        responses: transcripts,
+        qualification: overview.profile.qualification,
+        experienceYears: overview.profile.experience_years,
+        language,
+      },
+    });
+
+    const evaluatedAt = aiRes.evaluated_at || new Date().toISOString();
+    const evaluatedOral = {
+      transcripts,
+      language,
+      saved_at: savedAt,
+      evaluated_at: evaluatedAt,
+      advisory_label: aiRes.advisory_label || 'AI Advisory — Pending Human Clinical Reviewer Sign-Off',
+      covered_steps: aiRes.evaluation?.covered_steps || [],
+      missed_critical_steps: aiRes.evaluation?.missed_critical_steps || [],
+      advisory_score: aiRes.evaluation?.advisory_score ?? 0,
+      reviewer_summary: aiRes.evaluation?.reviewer_summary || '',
+      scenarios: aiRes.evaluation?.scenarios || [],
+    };
+
+    const updatedScreening = {
+      ...draftScreening,
+      oral_competency: evaluatedOral,
+    };
+
+    await resilientUpdate('nurses', matchCol, uid, {
+      metadata: { ...prevMeta, screening: updatedScreening },
+      updated_at: evaluatedAt,
+    });
+    await logAudit(uid, 'oral_competency_evaluated', 'nurses', uid, {
+      advisory_score: evaluatedOral.advisory_score,
+    });
+
+    return { ok: true, oral_competency: evaluatedOral, screening: updatedScreening };
   }
 
   if (pathname === '/api/nurse/submit' && method === 'POST') {
@@ -1124,6 +1214,20 @@ export async function dispatchSupabaseApi(
     const meta = (assignment.metadata && typeof assignment.metadata === 'object' ? assignment.metadata : {}) as Record<string, any>;
     const isActive = assignment.status === 'Active';
 
+    const normVitalLabel = (t: string) => {
+      const map: Record<string, string> = {
+        blood_pressure: 'Blood Pressure',
+        pulse: 'Pulse Rate',
+        pulse_rate: 'Pulse Rate',
+        spo2: 'SpO2',
+        oxygen_saturation: 'SpO2',
+        temperature: 'Temperature',
+        blood_sugar: 'Blood Sugar',
+        respiratory_rate: 'Respiratory Rate',
+      };
+      return map[t] || t.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    };
+
     return {
       ok: true,
       assignment: {
@@ -1133,16 +1237,33 @@ export async function dispatchSupabaseApi(
         patient_ref_code: assignment.patient_ref_code || `PAT-${String(assignment.patient_id || assignment.id).slice(0, 6).toUpperCase()}`,
         workspace_unlocked: isActive,
       },
-      tasks: Array.isArray(meta.tasks) ? meta.tasks : [],
-      vitals: (vitals || []).map((v: any) => ({
-        id: v.id,
-        vital_type: v.vital_type || v.type || 'blood_pressure',
-        value_text: v.value_text || v.value || '',
-        unit: v.unit || '',
-        is_abnormal: Boolean(v.is_abnormal),
-        notes: v.notes || '',
-        recorded_at: v.recorded_at || v.created_at,
+      tasks: (Array.isArray(meta.tasks) ? meta.tasks : []).map((t: any) => ({
+        ...t,
+        completion_status: t.completion_status || t.status || 'Pending',
       })),
+      vitals: (vitals || []).map((v: any) => {
+        const recordedAt = String(v.recorded_at || v.created_at || new Date().toISOString());
+        const recordedVal = String(v.recorded_value ?? v.value_text ?? v.value ?? '');
+        const unusual = Boolean(v.is_unusual ?? v.is_abnormal);
+        return {
+          id: v.id,
+          vital_type: v.vital_type || v.type || 'blood_pressure',
+          vital_label: v.vital_label || normVitalLabel(String(v.vital_type || v.type || 'blood_pressure')),
+          recorded_value: recordedVal,
+          value_text: recordedVal,
+          unit: v.unit || '',
+          is_unusual: unusual,
+          is_abnormal: unusual,
+          flag_reason: v.flag_reason || (unusual ? 'Out-of-range reading flagged for clinical coordinator attention.' : ''),
+          remarks: v.remarks || v.notes || '',
+          notes: v.notes || v.remarks || '',
+          recorded_date: v.recorded_date || recordedAt.slice(0, 10),
+          recorded_time: v.recorded_time || recordedAt.slice(11, 16),
+          recorded_at: recordedAt,
+          nurse_id: v.nurse_id || v.recorded_by || '',
+          nurse_name: v.nurse_name || 'Assigned Nurse',
+        };
+      }),
       notes: Array.isArray(meta.notes) ? meta.notes : [],
       statusHistory: Array.isArray(meta.status_history) ? meta.status_history : [],
     };
@@ -1150,20 +1271,73 @@ export async function dispatchSupabaseApi(
 
   if (/^\/api\/assignments\/[^/]+\/vitals$/.test(pathname) && method === 'POST') {
     const assignmentId = pathname.split('/')[3];
+    const vitalType = String(body.vital_type || 'blood_pressure');
+    const rawVal = String(body.recorded_value ?? body.value_text ?? '').trim();
+    const remarks = String(body.remarks ?? body.notes ?? '').trim();
+
+    let isAbnormal = Boolean(body.is_abnormal ?? body.is_unusual);
+    let flagReason = String(body.flag_reason || '');
+
+    if (!flagReason && rawVal) {
+      if (vitalType === 'blood_pressure') {
+        const parts = rawVal.split('/').map((s) => Number(s.trim()));
+        if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+          if (parts[0] >= 140 || parts[1] >= 90) {
+            isAbnormal = true;
+            flagReason = `Elevated Blood Pressure (${rawVal} mmHg) — notify Care Coordinator / follow escalation plan.`;
+          } else if (parts[0] < 90 || parts[1] < 60) {
+            isAbnormal = true;
+            flagReason = `Low Blood Pressure (${rawVal} mmHg) — recheck in 5 mins and escalate if symptomatic.`;
+          }
+        }
+      } else {
+        const num = Number(rawVal);
+        if (!Number.isNaN(num)) {
+          if ((vitalType === 'pulse' || vitalType === 'pulse_rate') && (num < 60 || num > 100)) {
+            isAbnormal = true;
+            flagReason = `Pulse rate ${num} bpm is outside normal adult resting range (60–100 bpm).`;
+          } else if ((vitalType === 'spo2' || vitalType === 'oxygen_saturation') && num < 95) {
+            isAbnormal = true;
+            flagReason = `Low oxygen saturation (${num}% SpO2 < 95%) — assess airway/oxygen and escalate immediately if <92%.`;
+          } else if (vitalType === 'temperature' && (num >= 100.4 || num < 96.5)) {
+            isAbnormal = true;
+            flagReason = `Abnormal temperature (${num}°F outside 96.5–100.3°F) — monitor and alert Care Coordinator.`;
+          }
+        }
+      }
+    }
+
+    const recordedAtIso =
+      body.recorded_date && body.recorded_time
+        ? `${body.recorded_date}T${body.recorded_time}:00`
+        : new Date().toISOString();
+
     const { data, error } = await resilientInsert('patient_vitals', {
       assignment_id: assignmentId,
       recorded_by: uid,
       nurse_id: uid,
-      vital_type: body.vital_type,
-      value_text: String(body.value_text || ''),
-      value: String(body.value_text || ''),
+      vital_type: vitalType,
+      vital_label: body.vital_label || vitalType,
+      recorded_value: rawVal,
+      value_text: rawVal,
+      value: rawVal,
       unit: body.unit || '',
-      notes: body.notes || '',
-      is_abnormal: Boolean(body.is_abnormal),
-      recorded_at: new Date().toISOString(),
+      remarks,
+      notes: remarks,
+      is_abnormal: isAbnormal,
+      is_unusual: isAbnormal,
+      flag_reason: flagReason || null,
+      recorded_at: recordedAtIso,
     });
     if (error) throw error;
-    return { ok: true, vital: data };
+    return {
+      ok: true,
+      vital: data,
+      flaggedForReview: isAbnormal,
+      reviewNotice: isAbnormal
+        ? flagReason || 'Out-of-range vital recorded and flagged for Clinical Reviewer attention.'
+        : 'Vital sign reading saved cleanly.',
+    };
   }
 
   if (/^\/api\/assignments\/[^/]+\/(tasks|notes|status|care-plan)/.test(pathname)) {
@@ -1182,10 +1356,33 @@ export async function dispatchSupabaseApi(
     if (sub === 'tasks') {
       const tasks = Array.isArray(meta.tasks) ? [...meta.tasks] : [];
       if (method === 'POST' && parts.length === 5) {
-        tasks.push({ id: crypto.randomUUID(), ...body, status: 'Pending', created_at: new Date().toISOString() });
+        const nextStatus = body.completion_status || body.status || 'Pending';
+        tasks.push({
+          id: crypto.randomUUID(),
+          ...body,
+          status: nextStatus,
+          completion_status: nextStatus,
+          created_at: new Date().toISOString(),
+        });
       } else if (parts[5]) {
         const idx = tasks.findIndex((t: any) => String(t.id) === String(parts[5]));
-        if (idx >= 0) tasks[idx] = { ...tasks[idx], ...body, updated_at: new Date().toISOString() };
+        const nextStatus = body.completion_status || body.status;
+        if (idx >= 0) {
+          tasks[idx] = {
+            ...tasks[idx],
+            ...body,
+            ...(nextStatus ? { status: nextStatus, completion_status: nextStatus } : {}),
+            updated_at: new Date().toISOString(),
+          };
+        } else if (body.task_label) {
+          tasks.push({
+            id: parts[5],
+            ...body,
+            status: nextStatus || 'Completed',
+            completion_status: nextStatus || 'Completed',
+            updated_at: new Date().toISOString(),
+          });
+        }
       }
       meta.tasks = tasks;
       await resilientUpdate('care_assignments', 'id', assignmentId, { metadata: meta, updated_at: new Date().toISOString() });
@@ -1363,6 +1560,7 @@ export async function dispatchSupabaseApi(
         shortlistedNurses: (appsRes.data || []).filter((a: any) => a.status === 'Shortlisted').length,
         pendingDutyOffers: (appsRes.data || []).filter((a: any) => a.status === 'Duty Offer Received').length,
         confirmedAssignments: (assignRes.data || []).length,
+        activeAssignments: (assignRes.data || []).filter((a: any) => ['Active', 'active'].includes(a.status)).length,
         openSupportTickets: (ticketsRes.data || []).filter((t: any) => t.status !== 'Resolved' && t.status !== 'Closed').length,
       },
       recentAudit: auditRes.data || [],
@@ -1446,6 +1644,7 @@ export async function dispatchSupabaseApi(
           full_name: norm.full_name,
           email: norm.email,
           mobile: norm.mobile,
+          locality: norm.locality || norm.metadata?.locality || '',
           city: norm.city,
           state: norm.state,
           qualification: norm.qualification,
@@ -1454,15 +1653,23 @@ export async function dispatchSupabaseApi(
           verification_status: norm.verification_status,
           badge_status: norm.metadata?.badge?.badge_status || 'Not Available',
           police_status: norm.metadata?.police?.status || 'Not Started',
+          knowledge_score: norm.metadata?.screening?.knowledge_score ?? n.safety_screening_score ?? null,
+          risk_level: norm.metadata?.screening?.risk_level || null,
           docs_count: nurseDocs.length,
           submitted_at: norm.submitted_at,
           updated_at: norm.updated_at,
         };
       })
       .filter((row) => {
-        if (statusFilter && statusFilter !== 'All' && row.application_status !== statusFilter) return false;
+        if (statusFilter === 'PendingVerification') {
+          if (!['Submitted', 'Under Review', 'Correction Required', 'Draft', 'Incomplete'].includes(row.application_status)) {
+            return false;
+          }
+        } else if (statusFilter && statusFilter !== 'All' && row.application_status !== statusFilter) {
+          return false;
+        }
         if (search) {
-          const hay = `${row.full_name} ${row.email} ${row.mobile} ${row.city} ${row.application_id}`.toLowerCase();
+          const hay = `${row.full_name} ${row.email} ${row.mobile} ${row.locality} ${row.city} ${row.application_id}`.toLowerCase();
           if (!hay.includes(search)) return false;
         }
         return true;

@@ -365,3 +365,240 @@ ${combined}`;
   if (!text) return { allowed: true, reason: 'Moderation check passed.' };
   return JSON.parse(text) as { allowed: boolean; reason: string };
 }
+
+export interface OralScenarioEvaluation {
+  id: 'oral_suctioning' | 'oral_catheter' | 'oral_ryles_tube';
+  title: string;
+  covered_steps: string[];
+  missed_critical_steps: string[];
+  advisory_score: number;
+  reviewer_summary: string;
+}
+
+export interface OralCompetencyEvaluationResult {
+  covered_steps: string[];
+  missed_critical_steps: string[];
+  advisory_score: number;
+  reviewer_summary: string;
+  scenarios: OralScenarioEvaluation[];
+}
+
+export async function evaluateOralCompetencyWithGemini(params: {
+  qualification: string;
+  experienceYears: number;
+  language: 'en' | 'hi';
+  items: {
+    id: 'oral_suctioning' | 'oral_catheter' | 'oral_ryles_tube';
+    title: string;
+    prompt: string;
+    checklist: {
+      infectionControl: string;
+      patientPositioning: string;
+      tubeOrCatheterVerification: string;
+      redFlagStopSigns: string;
+    };
+    transcript: string;
+  }[];
+}): Promise<OralCompetencyEvaluationResult> {
+  const ai = getGeminiClient();
+
+  const systemInstruction = `You are a clinical nursing safety evaluator assisting human Clinical Reviewers at Maruti Dreamkits (Indian home healthcare).
+CRITICAL POLICY:
+- Your output is strictly advisory ("AI Advisory — Pending Human Clinical Reviewer Sign-Off"). Never auto-approve or auto-reject a nurse.
+- Evaluate each nurse's dictated oral response (which may be in English, Hindi, or Hinglish) against the 4 mandatory clinical safety pillars:
+  1) Infection control (hand hygiene, PPE/sterile technique, clean equipment)
+  2) Patient positioning (head elevation/Semi-Fowler's, airway/aspiration safety, privacy)
+  3) Tube/catheter verification (placement check, suction pressure/duration, balloon & backflow check, gastric residual/marking/flushing)
+  4) Red-flag stop signs (hypoxia/SpO2 drop, bleeding, pain/resistance, choking/aspiration, fever/anuria, immediate stop & physician escalation)
+- Be thorough, fair to spoken dictation phrasing (including Hindi/Hinglish clinical terms), and strict about patient-safety omissions.
+- Always write the JSON output fields in clear professional English for the human Clinical Reviewer.
+- If a scenario transcript is empty or too brief to verify safety, score it low (0-20) and list the missed critical steps clearly.
+- Return strictly valid JSON matching the required schema.`;
+
+  const userInput = `Applicant Context:
+- Qualification: ${params.qualification || 'Not specified'}
+- Years of Experience: ${Number.isFinite(params.experienceYears) ? params.experienceYears : 0}
+- Dictation Language Mode: ${params.language === 'hi' ? 'Hindi (hi-IN)' : 'English (en-IN)'}
+
+Practical Oral Clinical Scenarios & Nurse Dictated Transcripts:
+${params.items
+  .map(
+    (item, idx) => `=== Scenario ${idx + 1}: ${item.title} (id: ${item.id}) ===
+Prompt: ${item.prompt}
+Expected Nursing Safety Checklist:
+- Infection Control: ${item.checklist.infectionControl}
+- Patient Positioning: ${item.checklist.patientPositioning}
+- Tube / Catheter Verification: ${item.checklist.tubeOrCatheterVerification}
+- Red-Flag Stop Signs: ${item.checklist.redFlagStopSigns}
+Nurse Dictated Transcript:
+${item.transcript.trim() || '(No response dictated)'}`
+  )
+  .join('\n\n')}
+
+Produce:
+1. Top-level covered_steps: concise list of key safety practices the nurse correctly articulated across the scenarios.
+2. Top-level missed_critical_steps: concise list of critical safety omissions or unsafe practices the human Clinical Reviewer must probe during sign-off.
+3. Top-level advisory_score: integer 0-100 reflecting overall clinical safety readiness across the 3 scenarios.
+4. Top-level reviewer_summary: 2-3 sentence advisory brief for the human Clinical Reviewer.
+5. scenarios: array with one entry per scenario (exact matching id and title) containing its own covered_steps, missed_critical_steps, advisory_score (0-100), and 1-2 sentence reviewer_summary.`;
+
+  const runInteraction = async () =>
+    ai.interactions.create({
+      model: MODEL_ID,
+      store: false,
+      system_instruction: systemInstruction,
+      input: userInput,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            covered_steps: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+            missed_critical_steps: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+            advisory_score: { type: 'integer' },
+            reviewer_summary: { type: 'string' },
+            scenarios: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  title: { type: 'string' },
+                  covered_steps: {
+                    type: 'array',
+                    items: { type: 'string' },
+                  },
+                  missed_critical_steps: {
+                    type: 'array',
+                    items: { type: 'string' },
+                  },
+                  advisory_score: { type: 'integer' },
+                  reviewer_summary: { type: 'string' },
+                },
+                required: [
+                  'id',
+                  'title',
+                  'covered_steps',
+                  'missed_critical_steps',
+                  'advisory_score',
+                  'reviewer_summary',
+                ],
+              },
+            },
+          },
+          required: [
+            'covered_steps',
+            'missed_critical_steps',
+            'advisory_score',
+            'reviewer_summary',
+            'scenarios',
+          ],
+        },
+      },
+    });
+
+  let interaction: any;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      interaction = await runInteraction();
+      lastErr = undefined;
+      break;
+    } catch (err: any) {
+      lastErr = err;
+      const status = Number(err?.status ?? err?.code ?? 0);
+      const msg = String(err?.message || '');
+      const retryable = status === 429 || status >= 500 || /network|timeout|ECONNRESET|ETIMEDOUT/i.test(msg);
+      if (!retryable || attempt === 2) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 600 * Math.pow(2, attempt)));
+    }
+  }
+
+  if (lastErr) {
+    const status = Number((lastErr as any)?.status ?? (lastErr as any)?.code ?? 0);
+    const msg = String((lastErr as any)?.message || '');
+    if (status === 403 || status === 400 || /API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)) {
+      throw new Error('Gemini API key is invalid or unauthorized. Please check GEMINI_API_KEY in Settings > Secrets.');
+    }
+    if (status === 429 || /RESOURCE_EXHAUSTED/i.test(msg)) {
+      throw new Error('Gemini API quota temporarily exceeded. Please retry shortly or check your API key in Settings > Secrets.');
+    }
+    throw lastErr;
+  }
+
+  let rawText = typeof interaction?.output_text === 'string' ? interaction.output_text.trim() : '';
+  if (!rawText && Array.isArray(interaction?.outputs)) {
+    const textOutput = interaction.outputs.find((o: any) => o?.type === 'text' && typeof o?.text === 'string');
+    rawText = (textOutput?.text || '').trim();
+  }
+  if (!rawText && Array.isArray(interaction?.steps)) {
+    const modelStep = [...interaction.steps].reverse().find((s: any) => s?.type === 'model_output');
+    if (Array.isArray(modelStep?.content)) {
+      rawText = modelStep.content
+        .filter((c: any) => c?.type === 'text' && typeof c?.text === 'string')
+        .map((c: any) => c.text)
+        .join('')
+        .trim();
+    }
+  }
+  if (!rawText) {
+    throw new Error('Empty response received from Gemini oral clinical evaluation.');
+  }
+
+  const parsed = JSON.parse(rawText) as OralCompetencyEvaluationResult;
+  const clampScore = (n: unknown) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
+  const cleanList = (arr: unknown) =>
+    Array.isArray(arr)
+      ? arr
+          .map((item) => String(item || '').trim())
+          .filter(Boolean)
+          .slice(0, 20)
+      : [];
+
+  const scenarioMap = new Map<string, OralScenarioEvaluation>();
+  for (const s of Array.isArray(parsed.scenarios) ? parsed.scenarios : []) {
+    if (s && typeof s.id === 'string') {
+      scenarioMap.set(s.id, {
+        id: s.id as OralScenarioEvaluation['id'],
+        title: String(s.title || s.id),
+        covered_steps: cleanList(s.covered_steps),
+        missed_critical_steps: cleanList(s.missed_critical_steps),
+        advisory_score: clampScore(s.advisory_score),
+        reviewer_summary: String(s.reviewer_summary || '').trim(),
+      });
+    }
+  }
+
+  const normalizedScenarios: OralScenarioEvaluation[] = params.items.map((item) => {
+    const found = scenarioMap.get(item.id);
+    if (found) {
+      return { ...found, id: item.id, title: item.title };
+    }
+    return {
+      id: item.id,
+      title: item.title,
+      covered_steps: [],
+      missed_critical_steps: ['No structured assessment returned for this scenario — verify manually.'],
+      advisory_score: 0,
+      reviewer_summary: 'Manual review required by Clinical Reviewer.',
+    };
+  });
+
+  return {
+    covered_steps: cleanList(parsed.covered_steps),
+    missed_critical_steps: cleanList(parsed.missed_critical_steps),
+    advisory_score: clampScore(parsed.advisory_score),
+    reviewer_summary: String(parsed.reviewer_summary || '').trim(),
+    scenarios: normalizedScenarios,
+  };
+}
+

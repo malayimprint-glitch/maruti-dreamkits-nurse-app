@@ -16,6 +16,7 @@ import {
 import { WorkspaceShell } from '@/components/layout/PortalShell';
 import { InlineNotice, ModalSheet, SectionHeader, StatusBadge, SurfaceCard } from '@/components/ui-kit';
 import { ServiceAreaMap, type SelectedLocation } from '@/components/maps/ServiceAreaMap';
+import { VoiceInputWrapper } from '@/components/VoiceInputWrapper';
 import { apiRequest, fetchAuthorizedBlobUrl } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 
@@ -437,13 +438,18 @@ export function NurseProfilePage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Full Legal Name *</label>
-                  <input
-                    type="text"
+                  <VoiceInputWrapper
                     value={form.full_name || ''}
-                    onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                    placeholder="Full name as on Government Photo ID"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, full_name: val }))}
+                  >
+                    <input
+                      type="text"
+                      value={form.full_name || ''}
+                      onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                      placeholder="Full name as on Government Photo ID"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Registered Mobile Number</label>
@@ -500,13 +506,18 @@ export function NurseProfilePage() {
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Emergency Contact Name</label>
-                  <input
-                    type="text"
+                  <VoiceInputWrapper
                     value={form.emergency_contact_name || ''}
-                    onChange={(e) => setForm({ ...form, emergency_contact_name: e.target.value })}
-                    placeholder="Family member or spouse name"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, emergency_contact_name: val }))}
+                  >
+                    <input
+                      type="text"
+                      value={form.emergency_contact_name || ''}
+                      onChange={(e) => setForm({ ...form, emergency_contact_name: e.target.value })}
+                      placeholder="Family member or spouse name"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Emergency Contact Mobile</label>
@@ -525,43 +536,63 @@ export function NurseProfilePage() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Current Residential Address *</label>
-                    <input
-                      type="text"
+                    <VoiceInputWrapper
                       value={form.current_address || ''}
-                      onChange={(e) => setForm({ ...form, current_address: e.target.value })}
-                      placeholder="Flat/House No., Street, Landmark"
-                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                    />
+                      onChange={(val) => setForm((prev: any) => ({ ...prev, current_address: val }))}
+                    >
+                      <input
+                        type="text"
+                        value={form.current_address || ''}
+                        onChange={(e) => setForm({ ...form, current_address: e.target.value })}
+                        placeholder="Flat/House No., Street, Landmark"
+                        className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                      />
+                    </VoiceInputWrapper>
                   </div>
                   <div className="sm:col-span-2">
                     <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Permanent Address</label>
-                    <input
-                      type="text"
+                    <VoiceInputWrapper
                       value={form.permanent_address || ''}
-                      onChange={(e) => setForm({ ...form, permanent_address: e.target.value })}
-                      placeholder="Same as current or hometown address"
-                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                    />
+                      onChange={(val) => setForm((prev: any) => ({ ...prev, permanent_address: val }))}
+                    >
+                      <input
+                        type="text"
+                        value={form.permanent_address || ''}
+                        onChange={(e) => setForm({ ...form, permanent_address: e.target.value })}
+                        placeholder="Same as current or hometown address"
+                        className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                      />
+                    </VoiceInputWrapper>
                   </div>
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Locality / Area</label>
-                    <input
-                      type="text"
+                    <VoiceInputWrapper
                       value={form.locality || ''}
-                      onChange={(e) => setForm({ ...form, locality: e.target.value })}
-                      placeholder="e.g., Kothrud, Indiranagar, Vashi"
-                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                    />
+                      onChange={(val) => setForm((prev: any) => ({ ...prev, locality: val }))}
+                    >
+                      <input
+                        type="text"
+                        value={form.locality || ''}
+                        onChange={(e) => setForm({ ...form, locality: e.target.value })}
+                        placeholder="e.g., Kothrud, Indiranagar, Vashi"
+                        className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                      />
+                    </VoiceInputWrapper>
                   </div>
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">City *</label>
-                    <input
-                      type="text"
+                    <VoiceInputWrapper
                       value={form.city || ''}
-                      onChange={(e) => setForm({ ...form, city: e.target.value })}
-                      placeholder="e.g., Pune, Mumbai, Bengaluru"
-                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                    />
+                      onChange={(val) => setForm((prev: any) => ({ ...prev, city: val }))}
+                    >
+                      <input
+                        type="text"
+                        value={form.city || ''}
+                        onChange={(e) => setForm({ ...form, city: e.target.value })}
+                        placeholder="e.g., Pune, Mumbai, Bengaluru"
+                        className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                      />
+                    </VoiceInputWrapper>
                   </div>
                   <div>
                     <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">State *</label>
@@ -653,36 +684,54 @@ export function NurseProfilePage() {
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">College / Institute (Optional)</label>
-                  <input
-                    type="text"
-                    disabled={isLocked}
+                  <VoiceInputWrapper
                     value={form.institution || ''}
-                    onChange={(e) => setForm({ ...form, institution: e.target.value })}
-                    placeholder="Institution name & city"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, institution: val }))}
+                    disabled={isLocked}
+                  >
+                    <input
+                      type="text"
+                      disabled={isLocked}
+                      value={form.institution || ''}
+                      onChange={(e) => setForm({ ...form, institution: e.target.value })}
+                      placeholder="Institution name & city"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Issuing Authority / Nursing Council (Good to have)</label>
-                  <input
-                    type="text"
-                    disabled={isLocked}
+                  <VoiceInputWrapper
                     value={form.council_name || ''}
-                    onChange={(e) => setForm({ ...form, council_name: e.target.value })}
-                    placeholder="e.g., Maharashtra Nursing Council / INC"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, council_name: val }))}
+                    disabled={isLocked}
+                  >
+                    <input
+                      type="text"
+                      disabled={isLocked}
+                      value={form.council_name || ''}
+                      onChange={(e) => setForm({ ...form, council_name: e.target.value })}
+                      placeholder="e.g., Maharashtra Nursing Council / INC"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm disabled:bg-slate-100"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Registration Number (Good to have)</label>
-                  <input
-                    type="text"
-                    disabled={isLocked}
+                  <VoiceInputWrapper
                     value={form.registration_number || ''}
-                    onChange={(e) => setForm({ ...form, registration_number: e.target.value })}
-                    placeholder="Optional registration number"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm disabled:bg-slate-100"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, registration_number: val }))}
+                    disabled={isLocked}
+                  >
+                    <input
+                      type="text"
+                      disabled={isLocked}
+                      value={form.registration_number || ''}
+                      onChange={(e) => setForm({ ...form, registration_number: e.target.value })}
+                      placeholder="Optional registration number"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 font-mono text-sm disabled:bg-slate-100"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Registration Valid Until</label>
@@ -720,33 +769,50 @@ export function NurseProfilePage() {
                 </div>
                 <div>
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Current / Last Hospital or Employer</label>
-                  <input
-                    type="text"
+                  <VoiceInputWrapper
                     value={form.current_employer || ''}
-                    onChange={(e) => setForm({ ...form, current_employer: e.target.value })}
-                    placeholder="Hospital, clinic, or home-care agency"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, current_employer: val }))}
+                  >
+                    <input
+                      type="text"
+                      value={form.current_employer || ''}
+                      onChange={(e) => setForm({ ...form, current_employer: e.target.value })}
+                      placeholder="Hospital, clinic, or home-care agency"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Previous Employment History</label>
-                  <input
-                    type="text"
+                  <VoiceInputWrapper
                     value={form.previous_employment || ''}
-                    onChange={(e) => setForm({ ...form, previous_employment: e.target.value })}
-                    placeholder="e.g., Ruby Hall Clinic ICU (2020–2023), Sahyadri Hospital Geriatric Ward (2018–2020)"
-                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, previous_employment: val }))}
+                  >
+                    <input
+                      type="text"
+                      value={form.previous_employment || ''}
+                      onChange={(e) => setForm({ ...form, previous_employment: e.target.value })}
+                      placeholder="e.g., Ruby Hall Clinic ICU (2020–2023), Sahyadri Hospital Geriatric Ward (2018–2020)"
+                      className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                    />
+                  </VoiceInputWrapper>
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Clinical Experience Summary</label>
-                  <textarea
-                    rows={3}
+                  <VoiceInputWrapper
                     value={form.clinical_summary || ''}
-                    onChange={(e) => setForm({ ...form, clinical_summary: e.target.value })}
-                    placeholder="Briefly describe your ward, geriatric, post-surgical, or home-care nursing experience..."
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-                  />
+                    onChange={(val) => setForm((prev: any) => ({ ...prev, clinical_summary: val }))}
+                    align="top"
+                    showLabels
+                  >
+                    <textarea
+                      rows={3}
+                      value={form.clinical_summary || ''}
+                      onChange={(e) => setForm({ ...form, clinical_summary: e.target.value })}
+                      placeholder="Briefly describe your ward, geriatric, post-surgical, or home-care nursing experience..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+                    />
+                  </VoiceInputWrapper>
                 </div>
               </div>
             </div>
@@ -811,37 +877,52 @@ export function NurseProfilePage() {
                               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                                 Experience Duration
                               </label>
-                              <input
-                                type="text"
+                              <VoiceInputWrapper
                                 value={chosen.experience_duration || ''}
-                                onChange={(e) => updateSkillDetail(skill.id, 'experience_duration', e.target.value)}
-                                placeholder="e.g., 2 years / 6 months"
-                                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
-                              />
+                                onChange={(val) => updateSkillDetail(skill.id, 'experience_duration', val)}
+                              >
+                                <input
+                                  type="text"
+                                  value={chosen.experience_duration || ''}
+                                  onChange={(e) => updateSkillDetail(skill.id, 'experience_duration', e.target.value)}
+                                  placeholder="e.g., 2 years / 6 months"
+                                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                                />
+                              </VoiceInputWrapper>
                             </div>
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                                 Relevant Cases Handled
                               </label>
-                              <input
-                                type="text"
+                              <VoiceInputWrapper
                                 value={chosen.cases_handled || ''}
-                                onChange={(e) => updateSkillDetail(skill.id, 'cases_handled', e.target.value)}
-                                placeholder="e.g., 15+ post-op home patients"
-                                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
-                              />
+                                onChange={(val) => updateSkillDetail(skill.id, 'cases_handled', val)}
+                              >
+                                <input
+                                  type="text"
+                                  value={chosen.cases_handled || ''}
+                                  onChange={(e) => updateSkillDetail(skill.id, 'cases_handled', e.target.value)}
+                                  placeholder="e.g., 15+ post-op home patients"
+                                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                                />
+                              </VoiceInputWrapper>
                             </div>
                             <div>
                               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                                 Supporting Evidence / Training Note
                               </label>
-                              <input
-                                type="text"
+                              <VoiceInputWrapper
                                 value={chosen.supporting_evidence || ''}
-                                onChange={(e) => updateSkillDetail(skill.id, 'supporting_evidence', e.target.value)}
-                                placeholder="e.g., ICU ward training / cert"
-                                className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
-                              />
+                                onChange={(val) => updateSkillDetail(skill.id, 'supporting_evidence', val)}
+                              >
+                                <input
+                                  type="text"
+                                  value={chosen.supporting_evidence || ''}
+                                  onChange={(e) => updateSkillDetail(skill.id, 'supporting_evidence', e.target.value)}
+                                  placeholder="e.g., ICU ward training / cert"
+                                  className="h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 text-xs"
+                                />
+                              </VoiceInputWrapper>
                             </div>
                           </div>
                           {chosen.reviewer_remarks && (
@@ -1073,13 +1154,18 @@ export function NurseProfilePage() {
 
               <div>
                 <label className="mb-1.5 block text-sm font-semibold text-[#172B4D]">Preferred Neighbourhoods / Notes</label>
-                <input
-                  type="text"
+                <VoiceInputWrapper
                   value={form.service_area_notes || ''}
-                  onChange={(e) => setForm({ ...form, service_area_notes: e.target.value })}
-                  placeholder="e.g., Kothrud, Shivajinagar, Deccan, Aundh"
-                  className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
-                />
+                  onChange={(val) => setForm((prev: any) => ({ ...prev, service_area_notes: val }))}
+                >
+                  <input
+                    type="text"
+                    value={form.service_area_notes || ''}
+                    onChange={(e) => setForm({ ...form, service_area_notes: e.target.value })}
+                    placeholder="e.g., Kothrud, Shivajinagar, Deccan, Aundh"
+                    className="h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </VoiceInputWrapper>
               </div>
             </div>
           )}
@@ -1123,27 +1209,42 @@ export function NurseProfilePage() {
               )}
 
               <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
-                <input
-                  type="text"
+                <VoiceInputWrapper
                   value={newRef.ref_name}
-                  onChange={(e) => setNewRef({ ...newRef, ref_name: e.target.value })}
-                  placeholder="Reference Full Name *"
-                  className="h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-                <input
-                  type="text"
+                  onChange={(val) => setNewRef((prev) => ({ ...prev, ref_name: val }))}
+                >
+                  <input
+                    type="text"
+                    value={newRef.ref_name}
+                    onChange={(e) => setNewRef({ ...newRef, ref_name: e.target.value })}
+                    placeholder="Reference Full Name *"
+                    className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </VoiceInputWrapper>
+                <VoiceInputWrapper
                   value={newRef.designation}
-                  onChange={(e) => setNewRef({ ...newRef, designation: e.target.value })}
-                  placeholder="Designation (e.g., Nursing Superintendent)"
-                  className="h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
-                <input
-                  type="text"
+                  onChange={(val) => setNewRef((prev) => ({ ...prev, designation: val }))}
+                >
+                  <input
+                    type="text"
+                    value={newRef.designation}
+                    onChange={(e) => setNewRef({ ...newRef, designation: e.target.value })}
+                    placeholder="Designation (e.g., Nursing Superintendent)"
+                    className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </VoiceInputWrapper>
+                <VoiceInputWrapper
                   value={newRef.organization}
-                  onChange={(e) => setNewRef({ ...newRef, organization: e.target.value })}
-                  placeholder="Hospital / Clinic Name *"
-                  className="h-10 rounded-lg border border-slate-300 px-3 text-sm"
-                />
+                  onChange={(val) => setNewRef((prev) => ({ ...prev, organization: val }))}
+                >
+                  <input
+                    type="text"
+                    value={newRef.organization}
+                    onChange={(e) => setNewRef({ ...newRef, organization: e.target.value })}
+                    placeholder="Hospital / Clinic Name *"
+                    className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </VoiceInputWrapper>
                 <input
                   type="tel"
                   value={newRef.phone}
